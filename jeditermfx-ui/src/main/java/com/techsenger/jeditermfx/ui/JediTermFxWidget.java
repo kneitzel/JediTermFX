@@ -28,7 +28,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import javafx.concurrent.Task;
 import javafx.geometry.Dimension2D;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -70,6 +72,9 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
     private final TerminalTypeAheadManager myTypeAheadManager;
 
     private FindComponent myFindComponent;
+
+    /** The only search whose completion may update the widget. */
+    private final AtomicReference<Task<FindResult>> myFindSearch = new AtomicReference<>();
 
 //TODO
 //  @SuppressWarnings("removal")
@@ -307,6 +312,7 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
             session = myRunningSession;
             starter = myTerminalStarter;
         }
+        cancelFindSearch();
         if (session != null) {
             session.stop();
         }
@@ -328,26 +334,19 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
 
     protected void showFindComponent() {
         if (myFindComponent == null) {
-            myFindComponent = createFindComponent();
-            final Pane pane = myFindComponent.getPane();
+            var findComponent = createFindComponent();
+            myFindComponent = findComponent;
+            final Pane pane = findComponent.getPane();
             StackPane.setAlignment(pane, Pos.TOP_RIGHT);
             ScrollBar scrollBar = myTerminalPanel.getScrollBar();
             StackPane.setMargin(pane, new Insets(0, scrollBar.getWidth(), 0, 0));
             myInnerPanel.getChildren().add(pane);
             pane.requestFocus();
-            Runnable settingsChanged = () -> {
-                removeFindResultMarkers();
-                FindResult results = TerminalSearchUtil.searchInTerminalTextBuffer(getTerminalTextBuffer(),
-                        myFindComponent.getTextField().getText(), myFindComponent.getIgnoreCaseCheckBox().isSelected());
-                myTerminalPanel.setFindResult(results);
-                myFindComponent.onResultUpdated(results);
-                addFindResultMarkers();
-            };
-            myFindComponent.getTextField()
-                    .textProperty().addListener((ov, oldV, newV) -> settingsChanged.run());
-            myFindComponent.getIgnoreCaseCheckBox()
-                    .selectedProperty().addListener((ov, oldV, newV) -> settingsChanged.run());
-            myFindComponent.getTextField().setOnKeyPressed((keyEvent) -> {
+            findComponent.getTextField()
+                    .textProperty().addListener((ov, oldV, newV) -> requestFindResults(findComponent));
+            findComponent.getIgnoreCaseCheckBox()
+                    .selectedProperty().addListener((ov, oldV, newV) -> requestFindResults(findComponent));
+            findComponent.getTextField().setOnKeyPressed((keyEvent) -> {
                 if (keyEvent.getCode() == KeyCode.ESCAPE) {
                     hideFindComponent();
                 } else if (keyEvent.getCode() == KeyCode.ENTER || keyEvent.getCode() == KeyCode.DOWN) {
@@ -361,7 +360,70 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         }
     }
 
+    /**
+     * Clears obsolete matches and schedules a search for the captured query.
+     *
+     * @param findComponent the open search bar supplying the query
+     */
+    private void requestFindResults(FindComponent findComponent) {
+        if (myFindComponent != findComponent) {
+            return;
+        }
+        cancelFindSearch();
+        removeFindResultMarkers();
+        myTerminalPanel.setFindResult(null);
+        findComponent.onResultUpdated(null);
+
+        String pattern = findComponent.getTextField().getText();
+        if (pattern.isEmpty()) {
+            return;
+        }
+        boolean ignoreCase = findComponent.getIgnoreCaseCheckBox().isSelected();
+        TerminalTextBuffer buffer = getTerminalTextBuffer();
+        var task = new Task<FindResult>() {
+            /** {@inheritDoc} */
+            @Override
+            protected FindResult call() {
+                return TerminalSearchUtil.searchInTerminalTextBuffer(buffer, pattern, ignoreCase);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (myFindSearch.compareAndSet(task, null) && myFindComponent == findComponent) {
+                FindResult result = task.getValue();
+                myTerminalPanel.setFindResult(result);
+                findComponent.onResultUpdated(result);
+                addFindResultMarkers();
+            }
+        });
+        task.setOnFailed(event -> {
+            if (myFindSearch.compareAndSet(task, null)) {
+                logger.warn("Cannot search terminal scrollback", task.getException());
+            }
+        });
+        synchronized (mySessionLock) {
+            if (myClosed) {
+                return;
+            }
+            myFindSearch.set(task);
+            try {
+                getExecutorServiceManager().getUnboundedExecutorService().execute(task);
+            } catch (RejectedExecutionException rejected) {
+                myFindSearch.compareAndSet(task, null);
+                logger.warn("Cannot start terminal search", rejected);
+            }
+        }
+    }
+
+    /** Invalidates the current search before asking its worker to stop. */
+    private void cancelFindSearch() {
+        Task<FindResult> task = myFindSearch.getAndSet(null);
+        if (task != null) {
+            task.cancel(true);
+        }
+    }
+
     protected void hideFindComponent() {
+        cancelFindSearch();
         myInnerPanel.getChildren().remove(myFindComponent.getPane());
         removeFindResultMarkers();
         myFindComponent = null;

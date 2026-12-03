@@ -129,6 +129,21 @@ public class SubstringFinder {
             return ranges.get(characters);
         }
 
+        /**
+         * Reattaches matched ranges to the live buffers the renderer uses.
+         * Match text and coordinates stay backed by the search snapshot.
+         *
+         * @param copies maps live text buffers to their captured copies
+         */
+        void useOriginalBuffersForHighlights(Map<CharBuffer, CharBuffer> copies) {
+            for (var entry : copies.entrySet()) {
+                var matchRanges = ranges.remove(entry.getValue());
+                if (matchRanges != null) {
+                    ranges.put(entry.getKey(), matchRanges);
+                }
+            }
+        }
+
         private @Nullable Pair<Integer, Integer> intersect(@NotNull Pair<Integer, Integer> interval, int a, int b) {
             int start = Math.max(interval.getFirst(), a);
             int end = Math.min(interval.getSecond(), b);
