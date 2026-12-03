@@ -16,8 +16,8 @@ JetBrains JediTerm. [Techsenger JediTermFX on GitHub](https://github.com/techsen
 
 ## Build and embed
 
-From this checkout, use JDK 25 and Maven 3.9 or later to run the tests and
-install the snapshot in your local Maven repository.
+Build and run with Java 25 LTS. The UI and demo use JavaFX 27.0.1.1.
+Use Maven 3.9 or later to run the tests and install the snapshot locally.
 
 ```sh
 mvn clean install
