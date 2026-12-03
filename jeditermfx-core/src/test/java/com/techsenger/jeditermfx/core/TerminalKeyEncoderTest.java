@@ -41,6 +41,17 @@ public class TerminalKeyEncoderTest {
         assertKeyCode(KeyEvent.VK_F1, InputEvent.CTRL_MASK, prependEsc("[1;5P"));
     }
 
+    /** A modified key must not rewrite the encoder's cached application-mode sequence. */
+    @Test
+    public void controlUpPreservesApplicationArrow() {
+        var encoder = new TerminalKeyEncoder();
+        encoder.arrowKeysApplicationSequences();
+        assertArrayEquals(prependEsc("[1;5A").getBytes(Charsets.UTF_8),
+                encoder.getCode(KeyEvent.VK_UP, InputEvent.CTRL_MASK));
+        assertArrayEquals(prependEsc("OA").getBytes(Charsets.UTF_8),
+                encoder.getCode(KeyEvent.VK_UP, 0));
+    }
+
     @Test
     public void controlF11() {
         assertKeyCode(KeyEvent.VK_F11, InputEvent.CTRL_MASK, prependEsc("[23;5~"));

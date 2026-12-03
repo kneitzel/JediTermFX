@@ -87,6 +87,19 @@ public class EmulatorTest extends EmulatorTestAbstract {
         assertEquals("\033]11;rgb:1010/0f0f/0e0e\u001B\\", session.getTerminal().getOutputAndClear());
     }
 
+    /**
+     * Checks the two identification replies when a multiplexer sends both requests together.
+     * @throws IOException if the test terminal cannot process the requests
+     */
+    @Test
+    public void testPrimaryAndSecondaryDeviceAttributes() throws IOException {
+        TestSession session = new TestSession(10, 10);
+        session.process(csi("c") + csi(">c"));
+        assertEquals(csi("?6c") + csi(">0;0;0c"), session.getTerminal().getOutputAndClear());
+        session.process(csi("0c") + csi(">0c") + csi(">1c"));
+        assertEquals(csi("?6c") + csi(">0;0;0c"), session.getTerminal().getOutputAndClear());
+    }
+
     @Test
     public void testResetToInitialState() throws IOException {
         TestSession session = new TestSession(20, 4);

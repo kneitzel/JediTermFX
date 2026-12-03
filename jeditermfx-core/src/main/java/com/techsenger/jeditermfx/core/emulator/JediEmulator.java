@@ -32,6 +32,9 @@ import java.util.List;
 
 public class JediEmulator extends DataStreamIteratingEmulator {
 
+    /** Secondary device attributes for VT100-family emulation without a firmware version. */
+    private static final byte[] SECONDARY_DEVICE_ATTRIBUTES = {Ascii.ESC, '[', '>', '0', ';', '0', ';', '0', 'c'};
+
     private static final Logger logger = LoggerFactory.getLogger(JediEmulator.class);
 
     private static int logThrottlerCounter = 0;
@@ -444,7 +447,7 @@ public class JediEmulator extends DataStreamIteratingEmulator {
             case 'c': //Send Device Attributes (Primary DA)
                 if (args.startsWithMoreMark()) { //Send Device Attributes (Secondary DA)
                     if (args.getArg(0, 0) == 0) { //apply on to VT220 but xterm extends this to VT100
-                        sendDeviceAttributes();
+                        myTerminal.deviceAttributes(SECONDARY_DEVICE_ATTRIBUTES);
                         return true;
                     }
                     return false;

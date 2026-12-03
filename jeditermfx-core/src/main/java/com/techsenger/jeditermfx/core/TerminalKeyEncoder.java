@@ -149,11 +149,13 @@ public class TerminalKeyEncoder {
         int code = modifiersToCode(modifiers);
         if (code > 0 && bytes.length > 2) {
             // SS3 needs to become CSI.
-            if (bytes[0] == ESC && bytes[1] == 'O') bytes[1] = '[';
+            boolean applicationSequence = bytes[0] == ESC && bytes[1] == 'O';
             // If the control sequence has no parameters, it needs a default parameter.
             // Either way it also needs a semicolon separator.
             String prefix = bytes.length == 3 ? "1;" : ";";
-            return insertCodeAt(bytes, (prefix + code).getBytes(), bytes.length - 1);
+            byte[] result = insertCodeAt(bytes, (prefix + code).getBytes(), bytes.length - 1);
+            if (applicationSequence) result[1] = '[';
+            return result;
         }
         return bytes;
     }
