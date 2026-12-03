@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -95,7 +96,7 @@ class JediTermFxWidgetTest {
     @Test
     void searchesTerminalOutputAndNavigatesMatchesByKeyboard() throws Exception {
         try (var window = onFxThread(WidgetWindow::open)) {
-            onFxThread(() -> {
+            var search = onFxThread(() -> {
                 var widget = window.widget();
                 widget.getTerminal().writeCharacters("needle and needle");
 
@@ -103,12 +104,20 @@ class JediTermFxWidgetTest {
                 boolean mac = System.getProperty("os.name").startsWith("Mac");
                 Event.fireEvent(canvas, new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
                         KeyCode.F, false, !mac, false, mac));
-                var search = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
-                search.setText("needle");
+                var field = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
+                field.setText("needle");
+                return field;
+            });
+            awaitFindResult(window, 2);
 
-                var result = widget.getTerminalPanel().getFindResult();
+            onFxThread(() -> {
+                var widget = window.widget();
+                var panel = widget.getTerminalPanel();
+                var result = panel.getFindResult();
                 assertEquals(2, result.getItems().size());
                 assertEquals(1, result.selectedItem().getIndex());
+                var liveText = panel.getTerminalTextBuffer().getLine(0).getEntries().getFirst().getText();
+                assertNotNull(result.getRanges(liveText), "The canvas must be able to highlight the original text");
 
                 Event.fireEvent(search, new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
                         KeyCode.ENTER, false, false, false, false));
@@ -124,6 +133,67 @@ class JediTermFxWidgetTest {
     }
 
     /**
+     * A completed background search cannot publish its matches after the query changes.
+     *
+     * @throws Exception if a JavaFX action or background search fails to finish
+     */
+    @Test
+    void discardsCompletedSearchWhenNewerQueryIsEntered() throws Exception {
+        var jobs = new LinkedBlockingQueue<Runnable>();
+        var releaseWorker = new CompletableFuture<Void>();
+        try (var worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, jobs);
+             var commands = Executors.newSingleThreadScheduledExecutor();
+             var window = onFxThread(() -> WidgetWindow.open(worker, commands))) {
+            worker.execute(releaseWorker::join);
+            try {
+                var widget = window.widget();
+                var search = onFxThread(() -> {
+                    var terminal = widget.getTerminal();
+                    terminal.writeCharacters("older newer");
+                    for (int line = 0; line < 30; line++) {
+                        terminal.carriageReturn();
+                        terminal.newLine();
+                        terminal.writeCharacters("padding");
+                    }
+                    assertTrue(widget.getTerminalTextBuffer().getHistoryLinesCount() > 0);
+                    widget.showFindComponent();
+                    var field = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
+                    field.setText("older");
+                    assertNull(widget.getTerminalPanel().getFindResult(),
+                            "Editing the search field must leave matching to the background worker");
+                    return field;
+                });
+                var older = jobs.poll(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                assertNotNull(older);
+                onFxThread(() -> {
+                    // Finish the old task while the FX thread still owns the event turn.
+                    CompletableFuture.runAsync(older).get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    search.setText("newer");
+                    return null;
+                });
+
+                onFxThread(() -> {
+                    assertNull(widget.getTerminalPanel().getFindResult(), "The old completion was already queued");
+                    assertTrue(widget.getPane().lookupAll(".find-result-marker").isEmpty());
+                    return null;
+                });
+                var newer = jobs.poll(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                assertNotNull(newer);
+                newer.run();
+                onFxThread(() -> {
+                    var result = widget.getTerminalPanel().getFindResult();
+                    assertNotNull(result);
+                    assertEquals(List.of("newer"), result.getItems().stream().map(FindResult.FindItem::getText).toList());
+                    assertEquals(1, widget.getPane().lookupAll(".find-result-marker").size());
+                    return null;
+                });
+            } finally {
+                releaseWorker.complete(null);
+            }
+        }
+    }
+
+    /**
      * Search markers remain visible with a custom scrollbar skin and survive a skin swap.
      *
      * @throws Exception if a JavaFX action fails
@@ -131,7 +201,7 @@ class JediTermFxWidgetTest {
     @Test
     void showsAndClearsFindMarkersIndependentlyOfScrollbarSkin() throws Exception {
         try (var window = onFxThread(WidgetWindow::open)) {
-            onFxThread(() -> {
+            var search = onFxThread(() -> {
                 var widget = window.widget();
                 var panel = widget.getTerminalPanel();
                 var terminal = widget.getTerminal();
@@ -153,8 +223,17 @@ class JediTermFxWidgetTest {
                 assertNull(scrollBar.lookup(".track"), "The test skin has no track node");
 
                 widget.showFindComponent();
-                var search = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
-                search.setText("needle");
+                var field = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
+                field.setText("needle");
+                return field;
+            });
+            awaitFindResult(window, 3);
+
+            onFxThread(() -> {
+                var widget = window.widget();
+                var panel = widget.getTerminalPanel();
+                var scrollBar = panel.getScrollBar();
+                var root = window.stage().getScene().getRoot();
                 root.layout();
 
                 assertEquals(3, panel.getFindResult().getItems().size());
@@ -181,11 +260,52 @@ class JediTermFxWidgetTest {
                 assertEquals(2, panel.getFindResult().selectedItem().getIndex());
 
                 search.setText("another");
+                return null;
+            });
+            awaitFindResult(window, 1);
+            onFxThread(() -> {
+                var widget = window.widget();
                 assertEquals(1, widget.getPane().lookupAll(".find-result-marker").size());
                 Event.fireEvent(search, new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
                         KeyCode.ESCAPE, false, false, false, false));
                 assertTrue(widget.getPane().lookupAll(".find-result-marker").isEmpty());
-                assertNull(panel.getFindResult());
+                assertNull(widget.getTerminalPanel().getFindResult());
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Waits for the widget to publish a search result with the expected number of matches.
+     *
+     * @param window the terminal window to observe
+     * @param matches the expected result count
+     * @throws Exception if the result does not arrive
+     */
+    private static void awaitFindResult(WidgetWindow window, int matches) throws Exception {
+        var ready = new CompletableFuture<Void>();
+        var timer = onFxThread(() -> {
+            var observer = new AnimationTimer() {
+                /** {@inheritDoc} */
+                @Override
+                public void handle(long now) {
+                    FindResult result = window.widget().getTerminalPanel().getFindResult();
+                    if (result != null && result.getItems().size() == matches) {
+                        stop();
+                        ready.complete(null);
+                    }
+                }
+            };
+            observer.start();
+            return observer;
+        });
+        try {
+            ready.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException timeout) {
+            throw new AssertionError("Search never published " + matches + " matches", timeout);
+        } finally {
+            onFxThread(() -> {
+                timer.stop();
                 return null;
             });
         }
@@ -382,33 +502,7 @@ class JediTermFxWidgetTest {
         var releaseWorker = new CountDownLatch(1);
         try (var worker = Executors.newSingleThreadExecutor();
              var commands = Executors.newSingleThreadScheduledExecutor();
-             var window = onFxThread(() -> WidgetWindow.open(new JediTermFxWidget(
-                     40, 8, new DefaultSettingsProvider()) {
-                 /** {@inheritDoc} */
-                 @Override
-                 protected TerminalExecutorServiceManager createExecutorServiceManager() {
-                     return new TerminalExecutorServiceManager() {
-                         /** {@inheritDoc} */
-                         @Override
-                         public ScheduledExecutorService getSingleThreadScheduledExecutor() {
-                             return commands;
-                         }
-
-                         /** {@inheritDoc} */
-                         @Override
-                         public ExecutorService getUnboundedExecutorService() {
-                             return worker;
-                         }
-
-                         /** {@inheritDoc} */
-                         @Override
-                         public void shutdownWhenAllExecuted() {
-                             commands.shutdown();
-                             worker.shutdown();
-                         }
-                     };
-                 }
-             }))) {
+             var window = onFxThread(() -> WidgetWindow.open(worker, commands))) {
             worker.submit(() -> {
                 releaseWorker.await();
                 return null;
@@ -554,6 +648,42 @@ class JediTermFxWidgetTest {
          */
         private static WidgetWindow open() {
             return open(new JediTermFxWidget(40, 8, new DefaultSettingsProvider()));
+        }
+
+        /**
+         * Shows a widget with caller-controlled executors.
+         *
+         * @param worker the executor for background tasks
+         * @param commands the executor for terminal commands
+         * @return the prepared terminal window
+         */
+        private static WidgetWindow open(ExecutorService worker, ScheduledExecutorService commands) {
+            return open(new JediTermFxWidget(40, 8, new DefaultSettingsProvider()) {
+                /** {@inheritDoc} */
+                @Override
+                protected TerminalExecutorServiceManager createExecutorServiceManager() {
+                    return new TerminalExecutorServiceManager() {
+                        /** {@inheritDoc} */
+                        @Override
+                        public ScheduledExecutorService getSingleThreadScheduledExecutor() {
+                            return commands;
+                        }
+
+                        /** {@inheritDoc} */
+                        @Override
+                        public ExecutorService getUnboundedExecutorService() {
+                            return worker;
+                        }
+
+                        /** {@inheritDoc} */
+                        @Override
+                        public void shutdownWhenAllExecuted() {
+                            commands.shutdown();
+                            worker.shutdown();
+                        }
+                    };
+                }
+            });
         }
 
         /**
