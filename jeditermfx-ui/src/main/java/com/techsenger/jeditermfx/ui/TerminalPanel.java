@@ -62,6 +62,8 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontPosture;
 import javafx.scene.text.FontWeight;
@@ -100,6 +102,9 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
     //we scroll a window [0, terminal_height] in the range [-history_lines_count, terminal_height]
     private final ScrollBar scrollBar = new ScrollBar();
 
+    /** A mouse-transparent overlay sized to the scrollbar's public bounds. */
+    private final StackPane findMarkerLayer = new StackPane();
+
     /**
      * From TerminalTextBuffer: scrollOrigin row where a scrolling window starts, should be in the range
      * [-history_lines_count, 0].
@@ -108,7 +113,7 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
 
     private boolean scrollBarThumbVisible = true;
 
-    private final HBox pane = new HBox(canvasPane, scrollBar);
+    private final HBox pane = new HBox(canvasPane, scrollBar, findMarkerLayer);
 
     /*font related*/
     private Font myNormalFont;
@@ -195,6 +200,7 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
         renderer = new TerminalCanvasRenderer(this, canvas, mySettingsProvider, styleState, this::getHoveredHyperlink);
         input = new TerminalInputHandler(this, canvas, canvasPane, mySettingsProvider,
                 myTerminalTextBuffer, mySelection, createCopyPasteHandler());
+        configureFindMarkerLayer();
         var css = TerminalPanel.class.getResource("terminal-panel.css").toExternalForm();
         this.pane.getStylesheets().add(css);
         setScrollBarRangeProperties(0, 80, 0, 80);
@@ -229,6 +235,30 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
 
     public ScrollBar getScrollBar() {
         return this.scrollBar;
+    }
+
+    /** Aligns the marker layer with the scrollbar without taking part in layout or input. */
+    private void configureFindMarkerLayer() {
+        findMarkerLayer.setManaged(false);
+        findMarkerLayer.setMouseTransparent(true);
+        findMarkerLayer.visibleProperty().bind(scrollBar.visibleProperty());
+
+        var clip = new Rectangle();
+        clip.widthProperty().bind(findMarkerLayer.widthProperty());
+        clip.heightProperty().bind(findMarkerLayer.heightProperty());
+        findMarkerLayer.setClip(clip);
+        scrollBar.boundsInParentProperty().addListener((observable, oldBounds, bounds) ->
+                findMarkerLayer.resizeRelocate(bounds.getMinX(), bounds.getMinY(),
+                        bounds.getWidth(), bounds.getHeight()));
+    }
+
+    /**
+     * Adds a search marker over the scrollbar.
+     *
+     * @param marker the marker positioned in the scrollbar's value range
+     */
+    void attachFindMarker(ScrollBarMark marker) {
+        marker.attach(getScrollBar(), findMarkerLayer);
     }
 
     public Canvas getCanvas() {

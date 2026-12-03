@@ -331,7 +331,7 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
             myFindComponent = createFindComponent();
             final Pane pane = myFindComponent.getPane();
             StackPane.setAlignment(pane, Pos.TOP_RIGHT);
-            ScrollBar scrollBar = (ScrollBar) myTerminalPanel.getPane().getChildren().get(1);
+            ScrollBar scrollBar = myTerminalPanel.getScrollBar();
             StackPane.setMargin(pane, new Insets(0, scrollBar.getWidth(), 0, 0));
             myInnerPanel.getChildren().add(pane);
             pane.requestFocus();
@@ -377,7 +377,6 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         FindResult result = myTerminalPanel.getFindResult();
         if (result != null) {
             var scrollBar = myTerminalPanel.getScrollBar();
-            StackPane track = (StackPane) scrollBar.lookup(".track");
             int historyLineCount = myTerminalPanel.getTerminalTextBuffer().getHistoryLinesCount();
             int screenLineCount = myTerminalPanel.getTerminalTextBuffer().getScreenLinesCount();
             Color color = mySettingsProvider.getTerminalColorPalette()
@@ -389,7 +388,7 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
                         scrollBar.getMin(), scrollBar.getMax());
                 marker.setPosition(position);
                 if (this.findResultMarkers.add(marker)) {
-                    marker.attach(scrollBar, track);
+                    myTerminalPanel.attachFindMarker(marker);
                 }
             }
         }

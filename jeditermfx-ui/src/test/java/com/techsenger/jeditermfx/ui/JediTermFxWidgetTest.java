@@ -14,7 +14,10 @@ import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.canvas.Canvas;
+import javafx.scene.control.ScrollBar;
+import javafx.scene.control.SkinBase;
 import javafx.scene.control.TextField;
+import javafx.scene.control.skin.ScrollBarSkin;
 import javafx.scene.input.InputMethodEvent;
 import javafx.scene.input.InputMethodHighlight;
 import javafx.scene.input.InputMethodTextRun;
@@ -115,6 +118,74 @@ class JediTermFxWidgetTest {
                         KeyCode.ESCAPE, false, false, false, false));
                 assertNull(widget.getPane().lookup(".text-field"));
                 assertNull(widget.getTerminalPanel().getFindResult());
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Search markers remain visible with a custom scrollbar skin and survive a skin swap.
+     *
+     * @throws Exception if a JavaFX action fails
+     */
+    @Test
+    void showsAndClearsFindMarkersIndependentlyOfScrollbarSkin() throws Exception {
+        try (var window = onFxThread(WidgetWindow::open)) {
+            onFxThread(() -> {
+                var widget = window.widget();
+                var panel = widget.getTerminalPanel();
+                var terminal = widget.getTerminal();
+                terminal.writeCharacters("needle and needle");
+                terminal.carriageReturn();
+                terminal.newLine();
+                terminal.writeCharacters("another needle");
+
+                var scrollBar = panel.getScrollBar();
+                scrollBar.setPrefWidth(16);
+                scrollBar.setSkin(new SkinBase<ScrollBar>(scrollBar) {
+                    {
+                        getChildren().setAll(new StackPane());
+                    }
+                });
+                var root = window.stage().getScene().getRoot();
+                root.applyCss();
+                root.layout();
+                assertNull(scrollBar.lookup(".track"), "The test skin has no track node");
+
+                widget.showFindComponent();
+                var search = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
+                search.setText("needle");
+                root.layout();
+
+                assertEquals(3, panel.getFindResult().getItems().size());
+                var markers = widget.getPane().lookupAll(".find-result-marker");
+                assertEquals(2, markers.size(), "Each matched line gets one marker");
+                assertTrue(markers.stream().allMatch(marker -> marker.getParent().isMouseTransparent()),
+                        "The markers must leave the scrollbar interactive");
+                assertEquals(2, markers.stream().map(marker -> marker.getLayoutY()).distinct().count(),
+                        "Different lines must appear at different scrollbar positions");
+                double oldWidth = scrollBar.getWidth();
+
+                scrollBar.setSkin(new ScrollBarSkin(scrollBar));
+                scrollBar.setPrefWidth(24);
+                root.applyCss();
+                root.layout();
+                assertEquals(markers, widget.getPane().lookupAll(".find-result-marker"));
+                assertTrue(scrollBar.getWidth() > oldWidth, "The scrollbar must resize in this test");
+                for (var marker : markers) {
+                    assertEquals(scrollBar.getWidth(), marker.getBoundsInLocal().getWidth(), 0.01,
+                            "Markers must follow the scrollbar's width");
+                }
+                Event.fireEvent(search, new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                        KeyCode.ENTER, false, false, false, false));
+                assertEquals(2, panel.getFindResult().selectedItem().getIndex());
+
+                search.setText("another");
+                assertEquals(1, widget.getPane().lookupAll(".find-result-marker").size());
+                Event.fireEvent(search, new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                        KeyCode.ESCAPE, false, false, false, false));
+                assertTrue(widget.getPane().lookupAll(".find-result-marker").isEmpty());
+                assertNull(panel.getFindResult());
                 return null;
             });
         }
