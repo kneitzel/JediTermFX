@@ -49,6 +49,12 @@ Use the UI artifact for an embedded JavaFX terminal. It includes
 The shell example shows how to attach a local shell to the JavaFX widget.
 [BasicTerminalShellExample.java](jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/example/BasicTerminalShellExample.java)
 
+Build the self-contained demo with `mvn -pl jeditermfx-app -am package`.
+Open `jeditermfx-app/target/app/JediTermFX.app` on macOS, or run
+`JediTermFX.exe` on Windows or `bin/JediTermFX` on Linux inside the generated
+`jeditermfx-app/target/app/JediTermFX/` directory. Use `-Djpackage.skip=true`
+to skip the app image.
+
 After installing the reactor, run the demo with `mvn -pl jeditermfx-app javafx:run`.
 The install build also creates `jeditermfx-app/target/jeditermfx-app-1.1.2-SNAPSHOT.tar`,
 which contains the demo launcher scripts and their dependencies.
