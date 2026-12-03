@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /** Searches a stable copy of the visible screen and its scrollback. */
 final class TerminalSearchUtil {
@@ -26,16 +25,14 @@ final class TerminalSearchUtil {
      * @param textBuffer the buffer to search
      * @param pattern the literal query
      * @param ignoreCase whether to match without regard to case
-     * @return the matches, or null for an empty query
+     * @return the matches and the revision they were computed from
      * @throws CancellationException if matching is interrupted
      */
-    static @Nullable FindResult searchInTerminalTextBuffer(@NotNull TerminalTextBuffer textBuffer,
-                                                           @NotNull String pattern, boolean ignoreCase) {
-        if (pattern.isEmpty()) {
-            return null;
-        }
+    static SearchResult searchInTerminalTextBuffer(@NotNull TerminalTextBuffer textBuffer,
+                                                   @NotNull String pattern, boolean ignoreCase) {
         var copies = new IdentityHashMap<CharBuffer, CharBuffer>();
-        var runs = snapshot(textBuffer, copies);
+        var runs = new ArrayList<SearchRun>();
+        long revision = snapshot(textBuffer, copies, runs);
         var finder = new SubstringFinder(pattern, ignoreCase);
         for (var run : runs) {
             checkCancelled();
@@ -50,7 +47,7 @@ final class TerminalSearchUtil {
         checkCancelled();
         var result = finder.getResult();
         result.useOriginalBuffersForHighlights(copies);
-        return result;
+        return new SearchResult(result, revision);
     }
 
     /**
@@ -58,13 +55,15 @@ final class TerminalSearchUtil {
      *
      * @param textBuffer the terminal model
      * @param copies receives the mapping from live buffers to copied text
-     * @return the ordered snapshot runs
+     * @param runs receives the ordered snapshot runs
+     * @return the buffer revision of the snapshot
      */
-    private static List<SearchRun> snapshot(TerminalTextBuffer textBuffer, Map<CharBuffer, CharBuffer> copies) {
-        var runs = new ArrayList<SearchRun>();
+    private static long snapshot(TerminalTextBuffer textBuffer, Map<CharBuffer, CharBuffer> copies,
+                                 List<SearchRun> runs) {
         checkCancelled();
         textBuffer.lock();
         try {
+            long revision = textBuffer.getContentRevision();
             textBuffer.processHistoryAndScreenLines(-textBuffer.getHistoryLinesCount(), -1, new StyledTextConsumer() {
                 /** {@inheritDoc} */
                 @Override
@@ -93,10 +92,19 @@ final class TerminalSearchUtil {
                     checkCancelled();
                 }
             });
+            return revision;
         } finally {
             textBuffer.unlock();
         }
-        return runs;
+    }
+
+    /**
+     * A search result and the buffer revision that defines its coordinates.
+     *
+     * @param matches the matches in the snapshot
+     * @param revision the content revision
+     */
+    record SearchResult(FindResult matches, long revision) {
     }
 
     /** Stops work promptly when a newer query cancels the thread's current search. */

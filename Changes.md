@@ -7,6 +7,10 @@ This changelog covers the SSHAutoConnect fork of JediTermFX, based on upstream `
 - Bumped the Maven reactor and its artifacts to `2.0.0-SNAPSHOT`.
 - Switched the standard clipboard to JavaFX Clipboard. The Linux primary selection still uses AWT when available and falls back to the standard clipboard otherwise.
 - Moved scrollback matching to a background task. The search takes a snapshot of the terminal buffer and discards results for superseded queries before they reach the UI.
+- Positioned the input method at the canvas caret in JavaFX screen coordinates and ignored typed events with no text.
+- Retried scrollback searches whose snapshots became stale before publication and guarded navigation against stale match coordinates.
+- Restricted the native PTY dependencies to the standalone demo application.
+- Deferred canvas redraws when a writer owns the terminal buffer, keeping the previous frame visible until the next redraw.
 
 ## 2026-12-03 · `1.1.2-SNAPSHOT`
 

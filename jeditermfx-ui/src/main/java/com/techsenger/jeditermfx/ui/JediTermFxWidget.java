@@ -30,6 +30,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import javafx.animation.PauseTransition;
 import javafx.concurrent.Task;
 import javafx.geometry.Dimension2D;
 import javafx.geometry.Insets;
@@ -42,6 +43,7 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -74,7 +76,10 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
     private FindComponent myFindComponent;
 
     /** The only search whose completion may update the widget. */
-    private final AtomicReference<Task<FindResult>> myFindSearch = new AtomicReference<>();
+    private final AtomicReference<Task<TerminalSearchUtil.SearchResult>> myFindSearch = new AtomicReference<>();
+
+    /** Retries a stale search after allowing a burst of terminal output to settle. */
+    private final PauseTransition myFindRetry = new PauseTransition(Duration.millis(75));
 
 //TODO
 //  @SuppressWarnings("removal")
@@ -350,13 +355,31 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
                 if (keyEvent.getCode() == KeyCode.ESCAPE) {
                     hideFindComponent();
                 } else if (keyEvent.getCode() == KeyCode.ENTER || keyEvent.getCode() == KeyCode.DOWN) {
-                    myFindComponent.onResultUpdated(myTerminalPanel.selectNextFindResultItem());
+                    navigateFindResults(true);
                 } else if (keyEvent.getCode() == KeyCode.UP) {
-                    myFindComponent.onResultUpdated(myTerminalPanel.selectPrevFindResultItem());
+                    navigateFindResults(false);
                 }
             });
         } else {
             myFindComponent.getPane().requestFocus();
+        }
+    }
+
+    /**
+     * Selects another match or refreshes the query if the buffer changed.
+     *
+     * @param next whether to select the next match
+     */
+    void navigateFindResults(boolean next) {
+        if (myFindComponent == null) {
+            return;
+        }
+        FindResult result = next ? myTerminalPanel.selectNextFindResultItem()
+                : myTerminalPanel.selectPrevFindResultItem();
+        if (result != null) {
+            myFindComponent.onResultUpdated(result);
+        } else if (myTerminalPanel.hasOutdatedFindResult()) {
+            requestFindResults(myFindComponent);
         }
     }
 
@@ -366,9 +389,12 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
      * @param findComponent the open search bar supplying the query
      */
     private void requestFindResults(FindComponent findComponent) {
-        if (myFindComponent != findComponent) {
-            return;
+        synchronized (mySessionLock) {
+            if (myClosed || myFindComponent != findComponent) {
+                return;
+            }
         }
+        myFindRetry.stop();
         cancelFindSearch();
         removeFindResultMarkers();
         myTerminalPanel.setFindResult(null);
@@ -380,19 +406,16 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         }
         boolean ignoreCase = findComponent.getIgnoreCaseCheckBox().isSelected();
         TerminalTextBuffer buffer = getTerminalTextBuffer();
-        var task = new Task<FindResult>() {
+        var task = new Task<TerminalSearchUtil.SearchResult>() {
             /** {@inheritDoc} */
             @Override
-            protected FindResult call() {
+            protected TerminalSearchUtil.SearchResult call() {
                 return TerminalSearchUtil.searchInTerminalTextBuffer(buffer, pattern, ignoreCase);
             }
         };
         task.setOnSucceeded(event -> {
             if (myFindSearch.compareAndSet(task, null) && myFindComponent == findComponent) {
-                FindResult result = task.getValue();
-                myTerminalPanel.setFindResult(result);
-                findComponent.onResultUpdated(result);
-                addFindResultMarkers();
+                publishFindResults(buffer, task.getValue(), findComponent);
             }
         });
         task.setOnFailed(event -> {
@@ -414,15 +437,41 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         }
     }
 
+    /**
+     * Publishes current matches or retries the active query when the buffer changes.
+     *
+     * @param buffer the terminal model searched by the worker
+     * @param search the matches and their buffer revision
+     * @param findComponent the search bar awaiting these matches
+     */
+    private void publishFindResults(TerminalTextBuffer buffer, TerminalSearchUtil.SearchResult search,
+                                    FindComponent findComponent) {
+        if (buffer.tryLock()) {
+            try {
+                if (buffer.getContentRevision() == search.revision()) {
+                    myTerminalPanel.setFindResult(search.matches());
+                    findComponent.onResultUpdated(search.matches());
+                    addFindResultMarkers();
+                    return;
+                }
+            } finally {
+                buffer.unlock();
+            }
+        }
+        myFindRetry.setOnFinished(event -> requestFindResults(findComponent));
+        myFindRetry.playFromStart();
+    }
+
     /** Invalidates the current search before asking its worker to stop. */
     private void cancelFindSearch() {
-        Task<FindResult> task = myFindSearch.getAndSet(null);
+        var task = myFindSearch.getAndSet(null);
         if (task != null) {
             task.cancel(true);
         }
     }
 
     protected void hideFindComponent() {
+        myFindRetry.stop();
         cancelFindSearch();
         myInnerPanel.getChildren().remove(myFindComponent.getPane());
         removeFindResultMarkers();
