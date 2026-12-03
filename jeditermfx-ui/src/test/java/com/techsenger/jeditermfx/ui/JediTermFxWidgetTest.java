@@ -1,6 +1,7 @@
 package com.techsenger.jeditermfx.ui;
 
 import com.techsenger.jeditermfx.core.TerminalColor;
+import com.techsenger.jeditermfx.core.TerminalExecutorServiceManager;
 import com.techsenger.jeditermfx.core.TextStyle;
 import com.techsenger.jeditermfx.core.TtyConnector;
 import com.techsenger.jeditermfx.core.util.TermSize;
@@ -21,16 +22,19 @@ import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -168,6 +172,142 @@ class JediTermFxWidgetTest {
     }
 
     /**
+     * EOF clears the session before notifying the listener. Closing the widget afterwards
+     * leaves the finished connector closed exactly once.
+     *
+     * @throws Exception if the JavaFX action or session wait fails
+     */
+    @Test
+    void clearsSessionBeforeNotifyingListenerOnEndOfOutput() throws Exception {
+        var connector = new RecordingTtyConnector();
+        try (var window = onFxThread(WidgetWindow::open)) {
+            var canOpenSession = startObservedSession(window, connector);
+
+            connector.endOfOutput.complete(null);
+            assertTrue(canOpenSession.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "The listener must see that a new session can be opened");
+            window.close();
+            awaitSessionShutdown(window.widget());
+            assertEquals(1, connector.closeCalls.get());
+        }
+    }
+
+    /**
+     * Closing a running widget releases its reader and closes the connector once.
+     *
+     * @throws Exception if the JavaFX action or session wait fails
+     */
+    @Test
+    void closesRunningConnectorOnlyOnceEvenWhenWidgetIsClosedTwice() throws Exception {
+        var connector = new RecordingTtyConnector();
+        try (var window = onFxThread(WidgetWindow::open)) {
+            var canOpenSession = startObservedSession(window, connector);
+            assertTrue(connector.readStarted.await(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "The emulator must be reading before the widget is closed");
+
+            window.close();
+            window.close();
+            awaitSessionShutdown(window.widget());
+
+            assertEquals(1, connector.closeCalls.get());
+            assertTrue(canOpenSession.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "The listener must see that the session has ended");
+        } finally {
+            connector.endOfOutput.complete(null);
+        }
+    }
+
+    /**
+     * Closing a queued session releases its connector and notifies the listener without running the emulator.
+     *
+     * @throws Exception if the JavaFX action or session wait fails
+     */
+    @Test
+    void closesQueuedConnectorBeforeEmulatorStarts() throws Exception {
+        var connector = new RecordingTtyConnector();
+        var releaseWorker = new CountDownLatch(1);
+        try (var worker = Executors.newSingleThreadExecutor();
+             var commands = Executors.newSingleThreadScheduledExecutor();
+             var window = onFxThread(() -> WidgetWindow.open(new JediTermFxWidget(
+                     40, 8, new DefaultSettingsProvider()) {
+                 /** {@inheritDoc} */
+                 @Override
+                 protected TerminalExecutorServiceManager createExecutorServiceManager() {
+                     return new TerminalExecutorServiceManager() {
+                         /** {@inheritDoc} */
+                         @Override
+                         public ScheduledExecutorService getSingleThreadScheduledExecutor() {
+                             return commands;
+                         }
+
+                         /** {@inheritDoc} */
+                         @Override
+                         public ExecutorService getUnboundedExecutorService() {
+                             return worker;
+                         }
+
+                         /** {@inheritDoc} */
+                         @Override
+                         public void shutdownWhenAllExecuted() {
+                             commands.shutdown();
+                             worker.shutdown();
+                         }
+                     };
+                 }
+             }))) {
+            worker.submit(() -> {
+                releaseWorker.await();
+                return null;
+            });
+            try {
+                var canOpenSession = startObservedSession(window, connector);
+                window.close();
+                assertTrue(canOpenSession.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                        "A cancelled queued session must still notify the listener");
+                assertEquals(1, connector.closeCalls.get());
+            } finally {
+                releaseWorker.countDown();
+            }
+            awaitSessionShutdown(window.widget());
+            assertEquals(1, connector.readStarted.getCount(), "The emulator must never read from the connector");
+            assertEquals(1, connector.closeCalls.get());
+        }
+    }
+
+    /**
+     * Starts a session and captures the state observed by its completion listener.
+     *
+     * @param window the terminal window to use
+     * @param connector the connector to attach
+     * @return the state observed when the listener is called
+     * @throws Exception if starting the widget on the FX thread fails
+     */
+    private static CompletableFuture<Boolean> startObservedSession(
+            WidgetWindow window, RecordingTtyConnector connector) throws Exception {
+        var canOpenSession = new CompletableFuture<Boolean>();
+        onFxThread(() -> {
+            var widget = window.widget();
+            widget.addListener(terminal -> canOpenSession.complete(terminal.canOpenSession()));
+            widget.setTtyConnector(connector);
+            widget.start();
+            return null;
+        });
+        return canOpenSession;
+    }
+
+    /**
+     * Waits for both terminal executors so the close count includes queued operations.
+     *
+     * @param widget the disposed terminal widget
+     * @throws InterruptedException if the test thread is interrupted
+     */
+    private static void awaitSessionShutdown(JediTermFxWidget widget) throws InterruptedException {
+        var executors = widget.getExecutorServiceManager();
+        assertTrue(executors.getUnboundedExecutorService().awaitTermination(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(executors.getSingleThreadScheduledExecutor().awaitTermination(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    /**
      * Styled terminal cells appear in the rendered canvas after a JavaFX pulse.
      *
      * @throws Exception if the canvas does not show the cell background in time
@@ -259,8 +399,17 @@ class JediTermFxWidgetTest {
          * @return the prepared terminal window
          */
         private static WidgetWindow open() {
+            return open(new JediTermFxWidget(40, 8, new DefaultSettingsProvider()));
+        }
+
+        /**
+         * Shows an existing widget on the JavaFX thread.
+         *
+         * @param widget the terminal to display
+         * @return the prepared terminal window
+         */
+        private static WidgetWindow open(JediTermFxWidget widget) {
             var stage = new Stage();
-            var widget = new JediTermFxWidget(40, 8, new DefaultSettingsProvider());
             try {
                 var root = new StackPane(widget.getPane());
                 stage.setScene(new Scene(root, 480, 240));
@@ -314,6 +463,15 @@ class JediTermFxWidgetTest {
         /** Releases the emulator reader and any exit waiter when the widget closes. */
         private final CountDownLatch closed = new CountDownLatch(1);
 
+        /** Signals that the emulator is about to wait for shell output. */
+        private final CountDownLatch readStarted = new CountDownLatch(1);
+
+        /** Allows the shell to send EOF independently of closing the connector. */
+        private final CompletableFuture<Void> endOfOutput = new CompletableFuture<>();
+
+        /** Counts every close invocation, including redundant ones. */
+        private final AtomicInteger closeCalls = new AtomicInteger();
+
         /** Creates an open connector with no shell output. */
         private RecordingTtyConnector() {
         }
@@ -349,17 +507,12 @@ class JediTermFxWidgetTest {
          * @param offset start of the destination range
          * @param length maximum character count accepted by the buffer
          * @return end of input
-         * @throws InterruptedIOException if the emulator cancels the read
          */
         @Override
-        public int read(char[] buffer, int offset, int length) throws InterruptedIOException {
-            try {
-                closed.await();
-                return -1;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new InterruptedIOException("Test connector read interrupted");
-            }
+        public int read(char[] buffer, int offset, int length) {
+            readStarted.countDown();
+            endOfOutput.join();
+            return -1;
         }
 
         /** {@inheritDoc} */
@@ -408,7 +561,9 @@ class JediTermFxWidgetTest {
         /** {@inheritDoc} */
         @Override
         public void close() {
+            closeCalls.incrementAndGet();
             closed.countDown();
+            endOfOutput.complete(null);
         }
     }
 }

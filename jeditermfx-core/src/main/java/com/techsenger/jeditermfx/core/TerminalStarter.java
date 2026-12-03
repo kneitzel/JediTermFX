@@ -38,6 +38,9 @@ public class TerminalStarter implements TerminalOutputStream {
 
     private volatile boolean myStopped = false;
 
+    /** Whether connector closure has been attempted, guarded by this starter's monitor. */
+    private boolean myConnectorClosed;
+
     private volatile ScheduledFuture<?> myScheduledTtyConnectorResizeFuture;
 
     private volatile boolean myIsLastSentByteEscape = false;
@@ -202,14 +205,25 @@ public class TerminalStarter implements TerminalOutputStream {
                 + myTtyConnector.isConnected(), e);
     }
 
+    /** Queues connector closure after previously submitted terminal operations. */
     public void close() {
-        execute(() -> {
-            try {
-                myTtyConnector.close();
-            } catch (Exception e) {
-                logger.error("Error closing terminal", e);
-            }
-        });
+        execute(this::closeConnector);
+    }
+
+    /**
+     * Closes the connector once and waits for any concurrent close to finish.
+     * The caller must allow for blocking connector I/O.
+     */
+    public final synchronized void closeConnector() {
+        if (myConnectorClosed) {
+            return;
+        }
+        myConnectorClosed = true;
+        try {
+            myTtyConnector.close();
+        } catch (Exception e) {
+            logger.error("Error closing terminal", e);
+        }
     }
 
     public boolean isLastSentByteEscape() {
