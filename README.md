@@ -23,6 +23,18 @@ Use Maven 3.9 or later to run the tests and install the snapshot locally.
 mvn clean install
 ```
 
+The UI tests open a JavaFX stage and exercise the terminal canvas, search
+controls, and forwarding of keystrokes and size changes to a test connector.
+Run them in a desktop session on macOS and Windows. On Linux CI, use a display
+server such as Xvfb:
+
+```sh
+xvfb-run -a mvn clean verify
+```
+
+On Linux without `DISPLAY`, JUnit skips the widget tests. The emulator and
+substring-search tests still run.
+
 Use the UI artifact for an embedded JavaFX terminal. It includes
 `jeditermfx-core` as a transitive dependency.
 
