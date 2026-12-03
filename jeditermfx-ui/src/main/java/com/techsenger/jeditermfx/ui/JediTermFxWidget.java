@@ -25,8 +25,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import javafx.geometry.Dimension2D;
 import javafx.geometry.Insets;
@@ -55,7 +56,14 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
 
     protected final JediTerminal myTerminal;
 
-    private final AtomicReference<Session> myRunningSession = new AtomicReference<>();
+    /** Serializes session registration and widget disposal. */
+    private final Object mySessionLock = new Object();
+
+    /** Active session, published for readers of the widget's session status. */
+    private volatile Session myRunningSession;
+
+    /** Whether the widget was disposed, guarded by the session lock. */
+    private boolean myClosed;
 
     private final DefaultTypeAheadTerminalModel myTypeAheadTerminalModel;
 
@@ -229,18 +237,20 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         return myTerminal;
     }
 
+    /** Starts the configured terminal session when the widget is open and idle. */
     public void start() {
-        synchronized (myRunningSession) {
-            if (myRunningSession.get() == null) {
-                EmulatorTask task = new EmulatorTask(() -> {
-                    synchronized (myRunningSession) {
-                        myRunningSession.set(null);
-                    }
-                });
-                Future<?> future = getExecutorServiceManager().getUnboundedExecutorService().submit(task);
-                myRunningSession.set(new Session(task, future));
-            } else {
+        synchronized (mySessionLock) {
+            if (myClosed || myRunningSession != null) {
                 logger.error("Should not try to start session again at this point... ");
+                return;
+            }
+            Session session = new Session(Objects.requireNonNull(myTerminalStarter));
+            myRunningSession = session;
+            try {
+                getExecutorServiceManager().getUnboundedExecutorService().execute(session.mySessionFuture);
+            } catch (RejectedExecutionException rejected) {
+                myRunningSession = null;
+                throw rejected;
             }
         }
     }
@@ -254,14 +264,14 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
     }
 
     private void stopRunningSession() {
-        Session session = myRunningSession.get();
+        Session session = myRunningSession;
         if (session != null) {
             session.stop();
         }
     }
 
     public boolean isSessionRunning() {
-        return myRunningSession.get() != null;
+        return myRunningSession != null;
     }
 
     @Override
@@ -284,11 +294,24 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         return this.myInnerPanel;
     }
 
+    /** Disposes the widget and requests closure of its active or configured connector. */
     @Override
     public void close() {
-        stopRunningSession();
-        if (myTerminalStarter != null) {
-            myTerminalStarter.close();
+        Session session;
+        TerminalStarter starter;
+        synchronized (mySessionLock) {
+            if (myClosed) {
+                return;
+            }
+            myClosed = true;
+            session = myRunningSession;
+            starter = myTerminalStarter;
+        }
+        if (session != null) {
+            session.stop();
+        }
+        if (starter != null && (session == null || starter != session.myStarter)) {
+            starter.close();
         }
         myTerminalPanel.dispose();
         getExecutorServiceManager().shutdownWhenAllExecuted();
@@ -388,68 +411,76 @@ public class JediTermFxWidget implements TerminalSession, TerminalWidget, Termin
         this.myNextActionProvider = actionProvider;
     }
 
-    private static class Session {
+    /** Owns one emulator run and its completion notification. */
+    private final class Session {
 
-        private final EmulatorTask myEmulatorTask;
-
-        private final Future<?> mySessionFuture;
-
-        public Session(@NotNull EmulatorTask emulatorTask, @NotNull Future<?> sessionFuture) {
-            myEmulatorTask = emulatorTask;
-            mySessionFuture = sessionFuture;
-        }
-
-        void stop() {
-            myEmulatorTask.requestStop();
-            mySessionFuture.cancel(true);
-        }
-    }
-
-    private class EmulatorTask implements Runnable {
-
+        /** Starter belonging to this session, even if another connector is configured. */
         private final TerminalStarter myStarter;
 
-        private final Runnable myOnDone;
+        /** Claims responsibility for finishing the session, either in the worker or on early cancellation. */
+        private final AtomicBoolean myRunClaimed = new AtomicBoolean();
 
-        public EmulatorTask(@NotNull Runnable onDone) {
-            myStarter = Objects.requireNonNull(myTerminalStarter);
-            myOnDone = onDone;
+        /** Task available for cancellation as soon as the session is registered. */
+        private final FutureTask<Void> mySessionFuture = new FutureTask<>(this::runEmulator, null);
+
+        /**
+         * Creates an emulator session for the configured connector.
+         *
+         * @param starter the starter bound to this session
+         */
+        private Session(@NotNull TerminalStarter starter) {
+            myStarter = starter;
         }
 
+        /** Runs the emulator and finishes the session when it returns. */
         @SuppressWarnings("removal")
-        public void run() {
-            TtyConnector ttyConnector = myStarter.getTtyConnector();
+        private void runEmulator() {
+            if (!myRunClaimed.compareAndSet(false, true)) {
+                return;
+            }
             try {
-                //if (ttyConnector.init(myPreConnectHandler)) {
-                //TODO
-                if (ttyConnector.init(null)) {
-                    //myTerminalPanel.removeCustomKeyListener(myPreConnectHandler);
+                if (myStarter.getTtyConnector().init(null)) {
                     myStarter.start();
                 }
             } catch (Exception e) {
                 logger.error("Exception running terminal", e);
             } finally {
-                try {
-                    ttyConnector.close();
-                } catch (Exception ignored) {
-                }
-                try {
-                    for (TerminalWidgetListener listener : myListeners) {
-                        listener.allSessionsClosed(JediTermFxWidget.this);
-                    }
-                } catch (Exception e) {
-                    logger.error("Unhandled exception when closing terminal", e);
-                }
-                try {
-                    myOnDone.run();
-                } catch (Exception e) {
-                    logger.error("Unhandled exception when closing terminal", e);
-                }
+                finish();
             }
         }
 
-        void requestStop() {
+        /** Cancels the task and closes the connector to release any blocking read. */
+        private synchronized void stop() {
+            boolean cancelledBeforeStart = myRunClaimed.compareAndSet(false, true);
             myStarter.requestEmulatorStop();
+            if (!mySessionFuture.cancel(true)) {
+                return;
+            }
+            if (cancelledBeforeStart) {
+                getExecutorServiceManager().getSingleThreadScheduledExecutor().execute(this::finish);
+            } else {
+                myStarter.close();
+            }
+        }
+
+        /** Closes the connector and clears the running state before calling listeners. */
+        private void finish() {
+            try {
+                myStarter.closeConnector();
+            } finally {
+                synchronized (mySessionLock) {
+                    if (myRunningSession == this) {
+                        myRunningSession = null;
+                    }
+                }
+                for (TerminalWidgetListener listener : myListeners) {
+                    try {
+                        listener.allSessionsClosed(JediTermFxWidget.this);
+                    } catch (Exception e) {
+                        logger.error("Unhandled exception when closing terminal", e);
+                    }
+                }
+            }
         }
     }
 
