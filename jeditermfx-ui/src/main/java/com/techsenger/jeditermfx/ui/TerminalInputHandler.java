@@ -21,7 +21,6 @@ import java.util.List;
 import javafx.beans.property.ObjectProperty;
 import javafx.collections.ObservableList;
 import javafx.geometry.Point2D;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.ContextMenu;
@@ -34,8 +33,6 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.Pane;
-import javafx.stage.Screen;
-import javafx.stage.Stage;
 import kotlin.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -605,19 +602,16 @@ final class TerminalInputHandler {
     }
 
     private boolean processTerminalKeyTyped(KeyEvent e) {
-        if (hasUncommittedChars()) {
+        String text = e.getCharacter();
+        if (hasUncommittedChars() || text.isEmpty() || Character.isISOControl(text.codePointAt(0))) {
             return false;
         }
-        var keyChar = e.getCharacter().charAt(0);
-        if (e.getCharacter().length() == 0 || !Character.isISOControl((e.getCharacter().codePointAt(0)))) {
-            // keys filtered out here will be processed in processTerminalKeyPressed
-            try {
-                return processCharacter(e, keyChar);
-            } catch (Exception ex) {
-                logger.error("Error sending typed key to emulator", ex);
-            }
+        try {
+            return processCharacter(e, text.charAt(0));
+        } catch (Exception ex) {
+            logger.error("Error sending typed key to emulator", ex);
+            return false;
         }
-        return false;
     }
 
     void handlePaste() {
@@ -697,14 +691,8 @@ final class TerminalInputHandler {
 
         @Override
         public Point2D getTextLocation(int i) {
-            var caret = panel.getInputMethodCaretPosition();
-            var screenBounds = canvas.localToScreen(canvas.getBoundsInLocal());
-            double screenX = screenBounds.getMinX();
-            double screenY = screenBounds.getMinY();
-            //if user enables screen scaling in his operating system we must correct x and y
-            Screen screen = resolveScreen();
-            var point = new Point2D((caret.getX() + screenX) * screen.getOutputScaleX(), (caret.getY() + screenY) * screen.getOutputScaleY());
-            return point;
+            var anchor = canvas.localToScreen(panel.getInputMethodCaretPosition());
+            return anchor != null ? anchor : Point2D.ZERO;
         }
 
         @Override
@@ -720,22 +708,6 @@ final class TerminalInputHandler {
         @Override
         public String getSelectedText() {
             return null;
-        }
-
-        /**
-         * Returns the screen that shows the top left corner of the window.
-         *
-         * @return
-         */
-        private Screen resolveScreen() {
-            Stage stage = (Stage) canvas.getScene().getWindow();
-            Rectangle2D stageBounds = new Rectangle2D(stage.getX(), stage.getY(), 0, 0);
-            var screens = Screen.getScreensForRectangle(stageBounds);
-            if (!screens.isEmpty()) {
-                return screens.get(0);
-            } else {
-                return Screen.getPrimary();
-            }
         }
     }
 

@@ -1,15 +1,19 @@
 package com.techsenger.jeditermfx.ui;
 
+import com.techsenger.jeditermfx.core.RequestOrigin;
 import com.techsenger.jeditermfx.core.TerminalColor;
 import com.techsenger.jeditermfx.core.TerminalExecutorServiceManager;
 import com.techsenger.jeditermfx.core.TextStyle;
 import com.techsenger.jeditermfx.core.TtyConnector;
+import com.techsenger.jeditermfx.core.model.CharBuffer;
 import com.techsenger.jeditermfx.core.util.TermSize;
 import com.techsenger.jeditermfx.ui.settings.DefaultSettingsProvider;
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
+import javafx.event.ActionEvent;
 import javafx.event.Event;
 import javafx.event.EventType;
+import javafx.geometry.Point2D;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
@@ -28,6 +32,7 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.stage.Popup;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,6 +54,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -185,6 +191,89 @@ class JediTermFxWidgetTest {
                     assertNotNull(result);
                     assertEquals(List.of("newer"), result.getItems().stream().map(FindResult.FindItem::getText).toList());
                     assertEquals(1, widget.getPane().lookupAll(".find-result-marker").size());
+                    return null;
+                });
+            } finally {
+                releaseWorker.complete(null);
+            }
+        }
+    }
+
+    /** The embeddable widget must run without the demo application's native PTY libraries. */
+    @Test
+    void uiDoesNotDependOnNativePtyLibraries() {
+        var loader = JediTermFxWidget.class.getClassLoader();
+        assertNull(loader.getResource("com/pty4j/PtyProcess.class"));
+        assertNull(loader.getResource("jtermios/JTermios.class"));
+    }
+
+    /**
+     * A search must discard evicted history and avoid navigating to coordinates changed by reflow.
+     *
+     * @throws Exception if a JavaFX action or background search fails to finish
+     */
+    @Test
+    void refreshesSearchWhenScrollbackChangesBeforePublish() throws Exception {
+        var jobs = new LinkedBlockingQueue<Runnable>();
+        var releaseWorker = new CompletableFuture<Void>();
+        try (var worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, jobs);
+             var commands = Executors.newSingleThreadScheduledExecutor();
+             var window = onFxThread(() -> WidgetWindow.open(worker, commands, new DefaultSettingsProvider() {
+                 /** {@inheritDoc} */
+                 @Override
+                 public int getBufferMaxLinesCount() {
+                     return 16;
+                 }
+             }))) {
+            worker.execute(releaseWorker::join);
+            try {
+                var widget = window.widget();
+                var terminal = widget.getTerminal();
+                var buffer = widget.getTerminalTextBuffer();
+                onFxThread(() -> {
+                    terminal.writeCharacters("old needle");
+                    for (int line = 0; line < buffer.getHeight() + 2; line++) {
+                        terminal.carriageReturn();
+                        terminal.newLine();
+                        terminal.writeCharacters("padding");
+                    }
+                    assertTrue(buffer.getHistoryLinesCount() > 0);
+                    widget.showFindComponent();
+                    var field = assertInstanceOf(TextField.class, widget.getPane().lookup(".text-field"));
+                    field.setText("needle");
+                    return null;
+                });
+                var outdated = jobs.poll(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                assertNotNull(outdated);
+                onFxThread(() -> {
+                    CompletableFuture.runAsync(outdated).get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    for (int line = 0; line < buffer.getHeight() + 16; line++) {
+                        terminal.carriageReturn();
+                        terminal.newLine();
+                        terminal.writeCharacters("padding");
+                    }
+                    assertEquals(16, buffer.getHistoryLinesCount());
+                    terminal.writeCharacters(" needle");
+                    return null;
+                });
+
+                onFxThread(() -> {
+                    assertNull(widget.getTerminalPanel().getFindResult());
+                    assertTrue(widget.getPane().lookupAll(".find-result-marker").isEmpty());
+                    return null;
+                });
+                var refreshed = jobs.poll(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                assertNotNull(refreshed, "The same query should run against the updated buffer");
+                refreshed.run();
+                onFxThread(() -> {
+                    var panel = widget.getTerminalPanel();
+                    var result = panel.getFindResult();
+                    assertNotNull(result);
+                    assertEquals(1, result.getItems().size());
+                    assertEquals("needle", panel.selectedTextProperty().get());
+                    assertEquals(1, widget.getPane().lookupAll(".find-result-marker").size());
+                    terminal.resize(new TermSize(10, buffer.getHeight()), RequestOrigin.User);
+                    assertNull(panel.selectNextFindResultItem(), "Navigation must ignore stale coordinates");
                     return null;
                 });
             } finally {
@@ -367,6 +456,66 @@ class JediTermFxWidgetTest {
 
             assertArrayEquals("漢".getBytes(StandardCharsets.UTF_8), connector.awaitWrite());
             assertArrayEquals(new byte[]{'y'}, connector.awaitWrite());
+        }
+    }
+
+    /**
+     * The IME anchor follows the canvas transformation in a popup window.
+     *
+     * @throws Exception if a JavaFX action fails
+     */
+    @Test
+    void positionsInputMethodAtTransformedCanvasCaretInPopup() throws Exception {
+        try (var owner = onFxThread(WidgetWindow::open)) {
+            onFxThread(() -> {
+                var widget = new JediTermFxWidget(40, 8, new DefaultSettingsProvider());
+                var popup = new Popup();
+                try {
+                    var panel = widget.getTerminalPanel();
+                    var canvas = panel.getCanvas();
+                    var requests = canvas.getInputMethodRequests();
+                    assertEquals(Point2D.ZERO, requests.getTextLocation(0));
+                    popup.getContent().add(widget.getPane());
+                    popup.show(owner.stage(), owner.stage().getX() + 40, owner.stage().getY() + 40);
+                    widget.getPane().applyCss();
+                    widget.getPane().layout();
+                    panel.setCursor(3, 2);
+                    canvas.setScaleX(1.25);
+                    canvas.setScaleY(1.5);
+
+                    var anchor = canvas.localToScreen(panel.getInputMethodCaretPosition());
+                    assertNotNull(anchor);
+                    assertEquals(anchor, requests.getTextLocation(0));
+                } finally {
+                    popup.hide();
+                    widget.close();
+                }
+                return null;
+            });
+        }
+    }
+
+    /**
+     * An empty typed event is ignored and subsequent text still reaches the connector.
+     *
+     * @throws Exception if a JavaFX action or terminal write fails
+     */
+    @Test
+    void ignoresEmptyTypedEvents() throws Exception {
+        var connector = new RecordingTtyConnector();
+        try (var window = onFxThread(WidgetWindow::open)) {
+            onFxThread(() -> {
+                var widget = window.widget();
+                widget.setTtyConnector(connector);
+                widget.start();
+                var canvas = widget.getTerminalPanel().getCanvas();
+                assertDoesNotThrow(() -> Event.fireEvent(canvas, new KeyEvent(KeyEvent.KEY_TYPED,
+                        "", "", KeyCode.UNDEFINED, false, false, false, false)));
+                Event.fireEvent(canvas, new KeyEvent(KeyEvent.KEY_TYPED, "x", "",
+                        KeyCode.UNDEFINED, false, false, false, false));
+                return null;
+            });
+            assertArrayEquals(new byte[]{'x'}, connector.awaitWrite());
         }
     }
 
@@ -563,37 +712,110 @@ class JediTermFxWidgetTest {
     @Test
     void rendersTerminalCellBackgroundOnCanvas() throws Exception {
         try (var window = onFxThread(WidgetWindow::open)) {
-            var painted = new CompletableFuture<Void>();
-            var sampler = onFxThread(() -> {
-                var terminal = window.widget().getTerminal();
+            var terminal = window.widget().getTerminal();
+            onFxThread(() -> {
                 terminal.setCursorVisible(false);
                 terminal.characterAttributes(new TextStyle(TerminalColor.WHITE, TerminalColor.rgb(24, 132, 189)));
                 terminal.writeCharacters("colored");
+                return null;
+            });
+            awaitCanvasColor(window.widget().getTerminalPanel().getCanvas(), Color.rgb(24, 132, 189));
+        }
+    }
 
-                var canvas = window.widget().getTerminalPanel().getCanvas();
-                var timer = new AnimationTimer() {
-                    /** {@inheritDoc} */
-                    @Override
-                    public void handle(long now) {
-                        if (containsCellColor(canvas, Color.rgb(24, 132, 189))) {
-                            stop();
-                            painted.complete(null);
-                        }
+    /**
+     * A redraw must leave the last frame visible while a writer owns the terminal buffer.
+     *
+     * @throws Exception if the writer or a JavaFX action fails to finish
+     */
+    @Test
+    void retriesCanvasRedrawWithoutBlockingOnTerminalOutput() throws Exception {
+        try (var writer = Executors.newSingleThreadExecutor();
+             var window = onFxThread(WidgetWindow::open)) {
+            var widget = window.widget();
+            var terminal = widget.getTerminal();
+            var panel = widget.getTerminalPanel();
+            var canvas = panel.getCanvas();
+            var buffer = widget.getTerminalTextBuffer();
+            var beforeColor = Color.rgb(24, 132, 189);
+            var afterColor = Color.rgb(196, 60, 35);
+            onFxThread(() -> {
+                terminal.setCursorVisible(false);
+                terminal.characterAttributes(new TextStyle(TerminalColor.WHITE, TerminalColor.rgb(24, 132, 189)));
+                terminal.writeCharacters("before");
+                return null;
+            });
+            awaitCanvasColor(canvas, beforeColor);
+
+            var writerReady = new CompletableFuture<Void>();
+            var releaseWriter = new CompletableFuture<Void>();
+            var writing = writer.submit(() -> {
+                buffer.lock();
+                try {
+                    terminal.characterAttributes(new TextStyle(TerminalColor.WHITE, TerminalColor.rgb(196, 60, 35)));
+                    var output = new CharBuffer("output from a busy terminal");
+                    for (int line = 0; line < 200; line++) {
+                        buffer.writeString(0, 1 + line % buffer.getHeight(), output);
                     }
-                };
-                timer.start();
-                return timer;
+                    writerReady.complete(null);
+                    releaseWriter.join();
+                } finally {
+                    buffer.unlock();
+                }
             });
             try {
-                painted.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            } catch (TimeoutException timeout) {
-                throw new AssertionError("The canvas never showed the terminal cell background", timeout);
-            } finally {
-                onFxThread(() -> {
-                    sampler.stop();
-                    return null;
+                writerReady.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                var redraw = new FutureTask<>(() -> {
+                    panel.repaint();
+                    new TerminalPanel.WeakRedrawTimer(panel).handle(new ActionEvent());
+                    return containsCellColor(canvas, beforeColor);
                 });
+                Platform.runLater(redraw);
+                try {
+                    assertTrue(redraw.get(2, TimeUnit.SECONDS), "Redraw cleared the previous frame while busy");
+                } catch (TimeoutException timeout) {
+                    throw new AssertionError("JavaFX waited at least two seconds for the terminal writer", timeout);
+                }
+            } finally {
+                releaseWriter.complete(null);
             }
+            writing.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            awaitCanvasColor(canvas, afterColor);
+        }
+    }
+
+    /**
+     * Waits for the canvas to show a cell background after a redraw.
+     *
+     * @param canvas the terminal's rendered canvas
+     * @param color the expected cell background
+     * @throws Exception if the color does not appear in time
+     */
+    private static void awaitCanvasColor(Canvas canvas, Color color) throws Exception {
+        var painted = new CompletableFuture<Void>();
+        var sampler = onFxThread(() -> {
+            var timer = new AnimationTimer() {
+                /** {@inheritDoc} */
+                @Override
+                public void handle(long now) {
+                    if (containsCellColor(canvas, color)) {
+                        stop();
+                        painted.complete(null);
+                    }
+                }
+            };
+            timer.start();
+            return timer;
+        });
+        try {
+            painted.get(FX_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException timeout) {
+            throw new AssertionError("The canvas never showed the terminal cell background " + color, timeout);
+        } finally {
+            onFxThread(() -> {
+                sampler.stop();
+                return null;
+            });
         }
     }
 
@@ -658,7 +880,20 @@ class JediTermFxWidgetTest {
          * @return the prepared terminal window
          */
         private static WidgetWindow open(ExecutorService worker, ScheduledExecutorService commands) {
-            return open(new JediTermFxWidget(40, 8, new DefaultSettingsProvider()) {
+            return open(worker, commands, new DefaultSettingsProvider());
+        }
+
+        /**
+         * Shows a widget with caller-controlled executors and settings.
+         *
+         * @param worker the executor for background tasks
+         * @param commands the executor for terminal commands
+         * @param settings the terminal settings
+         * @return the prepared terminal window
+         */
+        private static WidgetWindow open(ExecutorService worker, ScheduledExecutorService commands,
+                                         DefaultSettingsProvider settings) {
+            return open(new JediTermFxWidget(40, 8, settings) {
                 /** {@inheritDoc} */
                 @Override
                 protected TerminalExecutorServiceManager createExecutorServiceManager() {

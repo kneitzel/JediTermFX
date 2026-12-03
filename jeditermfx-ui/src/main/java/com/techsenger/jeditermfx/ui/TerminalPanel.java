@@ -182,6 +182,9 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
 
     private FindResult myFindResult;
 
+    /** Buffer revision that defines the coordinates of the active matches. */
+    private long myFindResultRevision;
+
     private final BooleanProperty findResultHighlighted = new SimpleBooleanProperty(true);
 
     private TerminalTypeAheadManager myTypeAheadManager;
@@ -390,6 +393,7 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
 
     public void setFindResult(@Nullable FindResult findResult) {
         myFindResult = findResult;
+        myFindResultRevision = myTerminalTextBuffer.getContentRevision();
         if (myFindResult != null && !myFindResult.getItems().isEmpty()) {
             selectFindResultItem(myFindResult.selectedItem());
         }
@@ -409,13 +413,29 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
     }
 
     protected @Nullable FindResult selectPrevOrNextFindResultItem(boolean next) {
-        if (myFindResult != null && !myFindResult.getItems().isEmpty()) {
+        if (!myTerminalTextBuffer.tryLock()) {
+            return null;
+        }
+        try {
+            if (myFindResult == null || myFindResult.getItems().isEmpty() || hasOutdatedFindResult()) {
+                return null;
+            }
             FindResult.FindItem item = next ? myFindResult.nextFindItem() : myFindResult.prevFindItem();
             selectFindResultItem(item);
             repaint();
             return myFindResult;
+        } finally {
+            myTerminalTextBuffer.unlock();
         }
-        return null;
+    }
+
+    /**
+     * Checks whether the active result uses obsolete coordinates.
+     *
+     * @return whether the current matches refer to an older buffer revision
+     */
+    boolean hasOutdatedFindResult() {
+        return myFindResult != null && myFindResultRevision != myTerminalTextBuffer.getContentRevision();
     }
 
     protected void selectFindResultItem(FindResult.FindItem item) {
@@ -645,10 +665,13 @@ public class TerminalPanel implements TerminalDisplay, TerminalActionProvider {
     }
 
     private void doRepaint() {
-        renderer.clearFrame();
-        this.fixScrollBarThumbVisibility();
+        if (!myTerminalTextBuffer.tryLock()) {
+            repaint();
+            return;
+        }
         try {
-            myTerminalTextBuffer.lock();
+            renderer.clearFrame();
+            fixScrollBarThumbVisibility();
             // update myClientScrollOrigin as scrollArea might have been invoked after last WeakRedrawTimer action
             updateScrolling(false);
             renderer.drawBuffer(myTerminalTextBuffer, swingClientScrollOrigin, myTermSize,
