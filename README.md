@@ -42,7 +42,7 @@ Use the UI artifact for an embedded JavaFX terminal. It includes
 <dependency>
     <groupId>de.neitzel.jediterm</groupId>
     <artifactId>jeditermfx-ui</artifactId>
-    <version>1.1.2-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -56,7 +56,7 @@ Open `jeditermfx-app/target/app/JediTermFX.app` on macOS, or run
 to skip the app image.
 
 After installing the reactor, run the demo with `mvn -pl jeditermfx-app javafx:run`.
-The install build also creates `jeditermfx-app/target/jeditermfx-app-1.1.2-SNAPSHOT.tar`,
+The install build also creates `jeditermfx-app/target/jeditermfx-app-2.0.0-SNAPSHOT.tar`,
 which contains the demo launcher scripts and their dependencies.
 
 ### Hyperlinks
