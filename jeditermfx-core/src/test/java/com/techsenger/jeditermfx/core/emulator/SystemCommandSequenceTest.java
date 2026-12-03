@@ -6,7 +6,7 @@ import static com.techsenger.jeditermfx.core.util.Ascii.ESC_CHAR;
 import com.techsenger.jeditermfx.core.ArrayTerminalDataStream;
 import java.util.ArrayList;
 import java.util.List;
-import static org.junit.jupiter.api.Assertions.assertEquals;;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 

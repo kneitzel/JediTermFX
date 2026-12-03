@@ -34,12 +34,12 @@
     </repositories>
 
     <properties>
-        <maven.compiler.release>11</maven.compiler.release>
+        <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!-- dependencies -->
         <annotations.version>24.0.1</annotations.version>
-        <javafx.version>19.0.2.1</javafx.version>
+        <javafx.version>27.0.1.1</javafx.version>
         <jna.version>5.13.0</jna.version>
         <junit.jupiter.version>5.10.2</junit.jupiter.version>
         <kotlin.version>1.9.22</kotlin.version>
