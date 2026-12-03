@@ -19,26 +19,28 @@ public class ScrollBarMark {
     public ScrollBarMark(Color color) {
         rect = new Rectangle(5, 2, color);
         rect.setManaged(false);
+        rect.getStyleClass().add("find-result-marker");
     }
 
-    public void attach(ScrollBar scrollBar, StackPane track) {
-        rect.widthProperty().bind(track.widthProperty());
-        track.getChildren().add(rect);
+    /**
+     * Attaches the marker to the supplied layer and binds it to the scrollbar's value range.
+     *
+     * @param scrollBar the scrollbar that supplies the value range
+     * @param markerLayer the pane that displays the marker
+     */
+    public void attach(ScrollBar scrollBar, StackPane markerLayer) {
+        rect.widthProperty().bind(markerLayer.widthProperty());
+        markerLayer.getChildren().add(rect);
         rect.layoutYProperty().bind(Bindings.createDoubleBinding(() -> {
-                    double height = track.getLayoutBounds().getHeight();
-                    double visibleAmout = scrollBar.getVisibleAmount();
-                    double max = scrollBar.getMax();
+                    double height = markerLayer.getHeight();
                     double min = scrollBar.getMin();
-                    double pos = position.get();
-                    double delta = max - min;
-                    double relativePosition = (pos - min) / delta;
-                    return (relativePosition * height) - (rect.getHeight() / 2);
+                    double range = scrollBar.getMax() - min;
+                    double value = position.get();
+                    double fraction = range > 0 && Double.isFinite(value) ? (value - min) / range : 0;
+                    double centered = fraction * height - rect.getHeight() / 2;
+                    return Math.max(0, Math.min(height - rect.getHeight(), centered));
                 },
-                position,
-                track.layoutBoundsProperty(),
-                scrollBar.visibleAmountProperty(),
-                scrollBar.minProperty(),
-                scrollBar.maxProperty()));
+                position, markerLayer.heightProperty(), scrollBar.minProperty(), scrollBar.maxProperty()));
     }
 
     public final double getPosition() {
