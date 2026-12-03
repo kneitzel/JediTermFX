@@ -9,13 +9,20 @@ import com.techsenger.jeditermfx.ui.settings.DefaultSettingsProvider;
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.event.Event;
+import javafx.event.EventType;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.TextField;
+import javafx.scene.input.InputMethodEvent;
+import javafx.scene.input.InputMethodHighlight;
+import javafx.scene.input.InputMethodTextRun;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
@@ -23,6 +30,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -137,6 +145,81 @@ class JediTermFxWidgetTest {
             assertArrayEquals("ä".getBytes(StandardCharsets.UTF_8), connector.awaitWrite());
             assertArrayEquals(new byte[]{0x1b, '[', 'A'}, connector.awaitWrite());
         }
+    }
+
+    /**
+     * An input-method composition suppresses key input until its committed text is sent.
+     *
+     * @throws Exception if a JavaFX action or connector wait fails
+     */
+    @Test
+    void forwardsCommittedInputMethodTextAndResumesTyping() throws Exception {
+        var connector = new RecordingTtyConnector();
+        try (var window = onFxThread(WidgetWindow::open)) {
+            onFxThread(() -> {
+                var widget = window.widget();
+                widget.setTtyConnector(connector);
+                widget.start();
+
+                var canvas = widget.getTerminalPanel().getCanvas();
+                var composing = new InputMethodTextRun("draft", InputMethodHighlight.UNSELECTED_RAW);
+                Event.fireEvent(canvas, new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                        List.of(composing), "", 0));
+                Event.fireEvent(canvas, new KeyEvent(KeyEvent.KEY_TYPED, "x", "",
+                        KeyCode.UNDEFINED, false, false, false, false));
+                Event.fireEvent(canvas, new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                        List.of(), "漢", 0));
+                Event.fireEvent(canvas, new KeyEvent(KeyEvent.KEY_TYPED, "y", "",
+                        KeyCode.UNDEFINED, false, false, false, false));
+                return null;
+            });
+
+            assertArrayEquals("漢".getBytes(StandardCharsets.UTF_8), connector.awaitWrite());
+            assertArrayEquals(new byte[]{'y'}, connector.awaitWrite());
+        }
+    }
+
+    /**
+     * Dragging across terminal cells publishes the selected text on release.
+     *
+     * @throws Exception if the JavaFX action fails
+     */
+    @Test
+    void publishesMouseSelectionWhenDragEnds() throws Exception {
+        try (var window = onFxThread(WidgetWindow::open)) {
+            onFxThread(() -> {
+                var widget = window.widget();
+                var panel = widget.getTerminalPanel();
+                widget.getTerminal().writeCharacters("abcd");
+
+                var canvas = panel.getCanvas();
+                double cellWidth = panel.myCharSize.getWidth();
+                double y = panel.myCharSize.getHeight() / 2;
+                double startX = panel.getInsetX() + cellWidth / 2;
+                double endX = startX + 2 * cellWidth;
+                firePrimaryMouseEvent(canvas, MouseEvent.MOUSE_PRESSED, startX, y);
+                firePrimaryMouseEvent(canvas, MouseEvent.MOUSE_DRAGGED, endX, y);
+                assertNull(panel.selectedTextProperty().get());
+                firePrimaryMouseEvent(canvas, MouseEvent.MOUSE_RELEASED, endX, y);
+                assertEquals("abc", panel.selectedTextProperty().get());
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Dispatches a primary-button event at the given canvas coordinates.
+     *
+     * @param canvas the terminal's input surface
+     * @param type the press, drag or release event type
+     * @param x the horizontal canvas coordinate
+     * @param y the vertical canvas coordinate
+     */
+    private static void firePrimaryMouseEvent(Canvas canvas, EventType<MouseEvent> type, double x, double y) {
+        var scenePoint = canvas.localToScene(x, y);
+        Event.fireEvent(canvas, new MouseEvent(type, scenePoint.getX(), scenePoint.getY(), x, y,
+                MouseButton.PRIMARY, 1, false, false, false, false, type != MouseEvent.MOUSE_RELEASED,
+                false, false, false, false, false, new PickResult(canvas, scenePoint.getX(), scenePoint.getY())));
     }
 
     /**
