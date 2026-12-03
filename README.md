@@ -1,131 +1,62 @@
-# Techsenger JediTermFX
+# JediTermFX fork
 
-| Support the Project! |
-|:-------------|
-| This project is open-source and free to use, both commercially and non-commercially, which is why we need your help in its development. If you like it, please give it a star ⭐ on GitHub — it helps others discover the project and increases its visibility. You can also contribute, for example, by fixing bugs 🐛 or suggesting improvements 💡, see [Contributing](#contributing). If you can, financial support 💰 is always appreciated, see [Support Us](#support-us). Thank you for your support! |
+This is the SSHAutoConnect fork of Techsenger JediTermFX by Pavel Castornii.
+It is based on upstream release `1.1.0`. JediTermFX is a JavaFX port of
+JetBrains JediTerm. [Techsenger JediTermFX on GitHub](https://github.com/techsenger/jeditermfx) ·
+[JetBrains JediTerm](https://github.com/JetBrains/jediterm)
 
-## Table of Contents
-* [Overview](#overview)
-* [Demo](#demo)
-* [Features](#features)
-* [Terminal Comparison](#comparison)
-* [Usage](#usage)
-    * [Dependencies](#usage-dependencies)
-    * [Hyperlinks](#usage-hyperlinks)
-* [Code building](#code-building)
-* [Running the Application](#application)
-    * [Using Maven](#application-maven)
-    * [Using Distro](#application-distro)
-* [License](#license)
-* [Contributing](#contributing)
-* [👉 Support Us](#support-us)
+## Changes from upstream
 
-## Overview <a name="overview"></a>
+- The emulator answers secondary device-attribute queries with a separate
+  response. This prevents a stray terminal prefix when attaching to tmux.
+- Encoding a modified arrow key no longer changes the cached sequence for an
+  unmodified arrow in application cursor mode.
+- The fork builds under the `de.neitzel.jediterm` Maven group. Java packages
+  and JPMS module names retain their upstream names for source compatibility.
 
-Techsenger JediTermFX is a Terminal Emulator for JavaFX. The project is a result of porting
-[JediTerm](https://github.com/JetBrains/jediterm) (commit 8366f2b) from Swing to JavaFX. JediTermFX exclusively
-utilizes JavaFX components. Therefore, the Terminal Emulator based on this library can be seamlessly integrated into
-any JavaFX application. A detailed comparison of terminal libraries is provided below.
+## Build and embed
 
-## Demo <a name="demo"></a>
+From this checkout, use JDK 25 and Maven 3.9 or later to run the tests and
+install the snapshot in your local Maven repository.
 
-![JediTermFX demo](./demo.gif)
-
-## Features <a name="features"></a>
-
-* Local terminal for Unix, Mac and Windows using Pty4J
-* Xterm emulation - passes most of tests from vttest
-* Xterm 256 colours
-* Scrolling
-* Copy/Paste
-* Mouse support
-* Terminal resizing from client or server side
-* Terminal tabs
-
-## Terminal Comparison <a name="comparison"></a>
-
-Terminal      | JediTermFX  | [JediTerm](https://github.com/JetBrains/jediterm)  | [TerminalFX](https://github.com/javaterminal/TerminalFX) |
-:-------------|:----------- |:--------------|:--------------|
-GUI Library   | JavaFX      | Swing         | JavaFX        |
-Main Component| Canvas      | JComponent    | WebView       |
-Languages     | Java        | Java, Kotlin  | Java, JS      |
-JPMS Support  | Yes         | No            | Yes           |
-
-## Usage <a name="usage"></a>
-
-It is recommended to start working with JediTermFX by studying and running the
-[BasicTerminalShellExample](jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/example/BasicTerminalShellExample.java) class.
-This class contains the minimal code needed to launch a terminal in a JavaFX application.
-
-### Dependencies <a name="usage-dependencies"></a>
-
-This project is available on Maven Central:
-
+```sh
+mvn clean install
 ```
+
+Use the UI artifact for an embedded JavaFX terminal. It includes
+`jeditermfx-core` as a transitive dependency.
+
+```xml
 <dependency>
-    <groupId>com.techsenger.jeditermfx</groupId>
-    <artifactId>jeditermfx-core</artifactId>
-    <version>${jeditermfx.version}</version>
-</dependency>
-<dependency>
-    <groupId>com.techsenger.jeditermfx</groupId>
+    <groupId>de.neitzel.jediterm</groupId>
     <artifactId>jeditermfx-ui</artifactId>
-    <version>${jeditermfx.version}</version>
+    <version>1.1.2-SNAPSHOT</version>
 </dependency>
 ```
 
-### Hyperlinks <a name="usage-hyperlinks"></a>
+The shell example shows how to attach a local shell to the JavaFX widget.
+[BasicTerminalShellExample.java](jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/example/BasicTerminalShellExample.java)
 
-JediTermFX provides a wide range of features when working with links. The `HighlightMode` enumeration specifies multiple
-modes of working with links and their colors. In the `ALWAYS` modes, links are always underlined and always clickable.
-In the `NEVER` modes, links are never underlined and never clickable. In the `HOVER` modes, links become underlined and
-clickable only when hovered over. Now let's clarify the difference between the two types of colors. `CUSTOM` colors
-are those set by the JediTermFX user in the getHyperlinkColor() method of the settings. `ORIGINAL` colors are those
-offered by the program running in the terminal. Thus, links can use either custom colors or the original text colors.
+After installing the reactor, run the demo with `mvn -pl jeditermfx-app javafx:run`.
+The install build also creates `jeditermfx-app/target/jeditermfx-app-1.1.2-SNAPSHOT.tar`,
+which contains the demo launcher scripts and their dependencies.
 
-## Code Building <a name="code-building"></a>
+### Hyperlinks
 
-To build the library use standard Git and Maven commands:
+`HighlightMode` controls when links are underlined and clickable. The `ALWAYS`
+modes enable both, the `NEVER` modes disable both, and the `HOVER` modes enable
+both while the pointer is over the link. `CUSTOM` uses the settings provider's
+`getHyperlinkColor()` value. `ORIGINAL` uses the text color set by the program
+running in the terminal.
 
-    git clone https://github.com/techsenger/jeditermfx
-    cd jeditermfx
-    mvn clean install
+## Publish to Gitea
 
-## Running the Application <a name="application"></a>
+Configure the `gitea` server ID in your Maven `settings.xml` with a Gitea token
+that can write packages. `mvn clean deploy` publishes the parent POM, core and
+UI artifacts to the Gitea Maven package registry. The demo archive is built locally.
+[Gitea Maven registry setup](https://docs.gitea.com/usage/packages/maven/)
 
-The project contains a demo application that shows how to use this library. There are two ways to run the application.
+## License
 
-### Using Maven <a name="application-maven"></a>
-
-To run application using maven plugin execute the following commands in the root of the project:
-
-    cd jeditermfx-app
-    mvn javafx:run
-
-Please note, that debugger settings are in `jeditermfx-app/pom.xml` file.
-
-### Using Distro <a name="application-distro"></a>
-
-After building the project, you will find a distribution archive named `jeditermfx-app-<version>.tar` in the
-`jeditermfx-app/target` directory. Extracting this file will allow you to launch the application
-using `.sh` or `.bat` scripts depending on your operating system.
-
-## License <a name="license"></a>
-
-JediTermFX is dual-licensed under both the LGPLv3 (found in the LICENSE-LGPL-3.txt file in the root directory) and
-Apache 2.0 License (found in the LICENSE-APACHE-2.0.txt file in the root directory). You may select, at your option,
-one of the above-listed licenses.
-
-## Contributing <a name="contributing"></a>
-
-We welcome all contributions. You can help by reporting bugs, suggesting improvements, or submitting pull requests
-with fixes and new features. If you have any questions, feel free to reach out — we’ll be happy to assist you.
-
-## 👉 Support Us <a name="support-us"></a>
-
-You can support us financially through [GitHub Sponsors](https://github.com/sponsors/techsenger). Your
-contribution directly helps us keep our open-source projects active, improve their features, and offer ongoing support.
-Besides, we offer multiple sponsorship tiers, with different rewards.
-
-
-
+JediTermFX is available under either the [Apache License 2.0](LICENSE-APACHE-2.0.txt)
+or the [GNU Lesser General Public License v3](LICENSE-LGPL-3.txt), at your option.
