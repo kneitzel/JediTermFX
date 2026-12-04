@@ -16,7 +16,6 @@
         <main.class>com.techsenger.jeditermfx.app.JediTermFxMain</main.class>
         <jpackage.skip>false</jpackage.skip>
         <javafx.classifier>linux</javafx.classifier>
-        <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
 
     <profiles>
@@ -128,6 +127,13 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-deploy-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
             <plugin>
                 <!-- $ mvn javafx:run -->
                 <groupId>org.openjfx</groupId>
