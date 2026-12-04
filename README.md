@@ -69,9 +69,10 @@ running in the terminal.
 
 ## Build artifacts
 
-Run `mvn clean install` to install the parent POM, core, and UI artifacts
-locally. Published snapshots are available from the
-[Gitea Maven package registry](https://gitea.neitzel.de/konrad/-/packages?type=maven).
+Run `mvn clean install` to install the reactor locally. GitHub Actions verifies
+pull requests and publishes snapshots of the parent POM, core, and UI from
+`main` after the reactor passes. The publishing step reads the
+`GITEA_MAVEN_TOKEN` repository secret. [Gitea Maven package registry](https://gitea.neitzel.de/konrad/-/packages?type=maven)
 
 ## License
 
