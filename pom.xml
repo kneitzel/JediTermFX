@@ -19,12 +19,6 @@
         </license>
     </licenses>
 
-    <distributionManagement>
-        <repository>
-            <id>gitea</id>
-            <url>https://gitea.neitzel.de/api/packages/konrad/maven</url>
-        </repository>
-    </distributionManagement>
 
     <repositories>
         <repository>

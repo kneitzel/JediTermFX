@@ -67,12 +67,11 @@ both while the pointer is over the link. `CUSTOM` uses the settings provider's
 `getHyperlinkColor()` value. `ORIGINAL` uses the text color set by the program
 running in the terminal.
 
-## Publish to Gitea
+## Build artifacts
 
-Configure the `gitea` server ID in your Maven `settings.xml` with a Gitea token
-that can write packages. `mvn clean deploy` publishes the parent POM, core and
-UI artifacts to the Gitea Maven package registry. The demo archive is built locally.
-[Gitea Maven registry setup](https://docs.gitea.com/usage/packages/maven/)
+Run `mvn clean install` to install the parent POM, core, and UI artifacts
+locally. Published snapshots are available from the
+[GitHub-hosted Maven repository](https://github.com/kneitzel/NeitzelLib/tree/maven).
 
 ## License
 

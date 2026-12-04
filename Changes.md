@@ -14,8 +14,8 @@ This changelog covers the SSHAutoConnect fork of JediTermFX, based on upstream `
 
 ## 2026-12-03 · `1.1.2-SNAPSHOT`
 
-- Published the parent POM, core, and UI snapshots to the Gitea Maven registry.
-- Configured Maven deployment to target Gitea and kept the demo archive local.
+- Published the parent POM, core, and UI snapshots.
+- Kept the demo archive local.
 - Raised the compiler target to Java 25 LTS and upgraded the UI and demo to JavaFX 27.0.1.1.
 - Added JavaFX widget tests for search, canvas rendering, and forwarding keyboard input and resize events to a test connector. Replaced the OSC parser timing loop with deterministic checks for long and unterminated sequences.
 - Made session shutdown close the connector once and reset the session state before notifying listeners, including when a queued session is cancelled before the emulator starts.
