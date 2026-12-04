@@ -71,7 +71,7 @@ running in the terminal.
 
 Run `mvn clean install` to install the parent POM, core, and UI artifacts
 locally. Published snapshots are available from the
-[GitHub-hosted Maven repository](https://github.com/kneitzel/NeitzelLib/tree/maven).
+[Gitea Maven package registry](https://gitea.neitzel.de/konrad/-/packages?type=maven).
 
 ## License
 
