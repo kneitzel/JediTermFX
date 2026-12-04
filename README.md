@@ -17,7 +17,7 @@ JetBrains JediTerm. [Techsenger JediTermFX on GitHub](https://github.com/techsen
 ## Build and embed
 
 Build and run with Java 25 LTS. The UI and demo use JavaFX 27.0.1.1.
-Use Maven 3.9 or later to run the tests and install the snapshot locally.
+Use Maven 3.9 or later to run the tests and install the library locally.
 
 ```sh
 mvn clean install
@@ -42,7 +42,7 @@ Use the UI artifact for an embedded JavaFX terminal. It includes
 <dependency>
     <groupId>de.neitzel.jediterm</groupId>
     <artifactId>jeditermfx-ui</artifactId>
-    <version>2.0.0-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -56,7 +56,7 @@ Open `jeditermfx-app/target/app/JediTermFX.app` on macOS, or run
 to skip the app image.
 
 After installing the reactor, run the demo with `mvn -pl jeditermfx-app javafx:run`.
-The install build also creates `jeditermfx-app/target/jeditermfx-app-2.0.0-SNAPSHOT.tar`,
+The install build also creates `jeditermfx-app/target/jeditermfx-app-2.0.0.tar`,
 which contains the demo launcher scripts and their dependencies.
 
 ### Hyperlinks
@@ -70,9 +70,12 @@ running in the terminal.
 ## Build artifacts
 
 Run `mvn clean install` to install the reactor locally. GitHub Actions verifies
-pull requests and publishes snapshots of the parent POM, core, and UI from
-`main` after the reactor passes. The publishing step reads the
-`GITEA_MAVEN_TOKEN` repository secret. [Gitea Maven package registry](https://gitea.neitzel.de/konrad/-/packages?type=maven)
+pull requests and publishes snapshot versions of the parent POM, core, and UI
+after a successful build on `main`. For a release, merge the POM versions and
+push an annotated tag such as `v2.0.0` for that commit. CI then publishes the
+Maven release and the demo images for macOS ARM64, Linux x64 and Windows x64.
+Run the workflow manually to build preview images before tagging.
+Maven publishing uses the `GITEA_MAVEN_TOKEN` repository secret. [Gitea Maven package registry](https://gitea.neitzel.de/konrad/-/packages?type=maven) · [Tagged release workflow](.github/workflows/release.yml)
 
 ## License
 
