@@ -1,0 +1,90 @@
+# Reading order and approved local destinations. Paths are relative to the project root.
+
+[user]
+title = "User guide"
+lang = "en"
+sections = [
+    "embedding.use",
+    "emulation.use",
+    "screen.use",
+    "input.use",
+    "search.use",
+    "demo.use",
+    "settings.use",
+]
+references = [
+    "README.md#build-and-embed",
+    "README.md#hyperlinks",
+    "jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/debug/TeseqVisualizer.java#L18-L46",
+]
+
+[operator]
+title = "Operations and troubleshooting"
+lang = "en"
+sections = [
+    "embedding.ops",
+    "emulation.ops",
+    "screen.ops",
+    "input.ops",
+    "search.ops",
+    "demo.ops",
+    "settings.ops",
+]
+
+[developer]
+title = "Developer guide"
+lang = "en"
+sections = [
+    "embedding.design",
+    "emulation.design",
+    "screen.design",
+    "input.design",
+    "search.design",
+    "demo.design",
+    "settings.design",
+]
+references = [
+    "jeditermfx-app/pom.xml",
+    "jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/AbstractTerminalApplication.java#L87-L126",
+    "jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/JediTermFx.java#L38-L66",
+    "jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/example/BasicTerminalShellExample.java#L25-L66",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/TerminalStarter.java#L124-L151",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/TerminalStarter.java#L209-L225",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/TtyConnector.java#L8-L29",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/emulator/JediEmulator.java#L409-L455",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/emulator/JediEmulator.java#L892-L1035",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/emulator/SystemCommandSequence.java#L30-L42",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/JediTerminal.java#L1029-L1046",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/JediTerminal.java#L455-L479",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/LinesBuffer.java#L21-L24",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/TerminalTextBuffer.java#L388-L408",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/TerminalTypeAheadSettings.java#L9-L10",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/model/hyperlinks/TextProcessing.java#L41-L74",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/typeahead/TerminalTypeAheadManager.java#L395-L428",
+    "jeditermfx-core/src/main/java/com/techsenger/jeditermfx/core/typeahead/TerminalTypeAheadManager.java#L93-L100",
+    "jeditermfx-ui/pom.xml",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/DefaultTerminalCopyPasteHandler.java#L61-L110",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/JediTermFxWidget.java#L219-L265",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/JediTermFxWidget.java#L391-L463",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalCanvasRenderer.java",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalCanvasRenderer.java#L116-L145",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalInputHandler.java#L604-L618",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalInputHandler.java#L658-L690",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalPanel.java#L437-L460",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalPanel.java#L560-L576",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/TerminalSearchUtil.java#L31-L94",
+    "jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/settings/DefaultSettingsProvider.java#L33-L101",
+]
+
+[specification]
+title = "Functional specification"
+lang = "en"
+chapters = [
+    "docs/embedding/README.md",
+    "docs/emulation/README.md",
+    "docs/screen/README.md",
+    "docs/input/README.md",
+    "docs/search/README.md",
+    "docs/demo/README.md",
+    "docs/settings/README.md",
+]
