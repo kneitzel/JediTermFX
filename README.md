@@ -44,7 +44,7 @@ xvfb-run -a mvn clean verify
 On Linux without `DISPLAY`, JUnit skips the widget tests. The emulator and
 substring-search tests still run.
 
-Use the UI artifact for an embedded JavaFX terminal. It includes
+Use the released UI artifact for an embedded JavaFX terminal. It includes
 `jeditermfx-core` as a transitive dependency.
 
 ```xml
@@ -65,7 +65,7 @@ Open `jeditermfx-app/target/app/JediTermFX.app` on macOS, or run
 to skip the app image.
 
 After installing the reactor, run the demo with `mvn -pl jeditermfx-app javafx:run`.
-The install build also creates `jeditermfx-app/target/jeditermfx-app-2.0.0.tar`,
+The install build also creates `jeditermfx-app/target/jeditermfx-app-2.0.1-SNAPSHOT.tar`,
 which contains the demo launcher scripts and their dependencies.
 
 ### Hyperlinks

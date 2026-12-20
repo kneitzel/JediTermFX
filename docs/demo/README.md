@@ -36,6 +36,6 @@ If the demo cannot find a shell, check the selected executable and its startup f
 | Rule | Source | Check and remaining work |
 | --- | --- | --- |
 | DEMO-01 | [JediTermFxWidget](../../jeditermfx-ui/src/main/java/com/techsenger/jeditermfx/ui/JediTermFxWidget.java) | [JediTermFxWidgetTest 204-208](../../jeditermfx-ui/src/test/java/com/techsenger/jeditermfx/ui/JediTermFxWidgetTest.java#L204-L208) · Complete |
-| DEMO-02 | [JediTermFx 38-66](../../jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/JediTermFx.java#L38-L66) | No direct assertion · Missing. Run each native image with a real shell and assert the working directory, resize and exit. |
+| DEMO-02 | [JediTermFx 38-66](../../jeditermfx-app/src/main/java/com/techsenger/jeditermfx/app/JediTermFx.java#L38-L66) | **Partial** · [Linux image check](../../scripts/check-demo-linux.sh) (44642eb, Linux ARM64, Temurin 25, Openbox and Xvfb, isolated network) · The packaged launcher ran Bash in a temporary directory. Both markers were returned. Debug dimensions and stty agreed before and after resize. Exit closed both processes. |
 
 [Return to the handbook](../README.md)
