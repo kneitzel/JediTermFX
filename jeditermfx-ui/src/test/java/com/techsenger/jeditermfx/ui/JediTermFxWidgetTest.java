@@ -1085,4 +1085,74 @@ class JediTermFxWidgetTest {
             endOfOutput.complete(null);
         }
     }
+
+    /**
+     * Checks every write from the real paste action without starting an interpreter.
+     * @throws Exception if the UI or connector fails
+     */
+    @Test
+    void exactPasteBytes() throws Exception {
+        var connector = new RecordingTtyConnector();
+        var input = new java.util.concurrent.atomic.AtomicReference<String>();
+        var clipboard = new TerminalCopyPasteHandler() {
+            /** {@inheritDoc} */
+            @Override public void setContents(String text, boolean selection) {
+                throw new AssertionError("Unexpected clipboard write");
+            }
+
+            /** {@inheritDoc} */
+            @Override public String getContents(boolean selection) {
+                return input.get();
+            }
+        };
+        try (var window = onFxThread(() -> WidgetWindow.open(new JediTermFxWidget(40, 8,
+                new DefaultSettingsProvider()) {
+            /** {@inheritDoc} */
+            @Override protected TerminalPanel createTerminalPanel(
+                    com.techsenger.jeditermfx.ui.settings.SettingsProvider settings,
+                    com.techsenger.jeditermfx.core.model.StyleState styles,
+                    com.techsenger.jeditermfx.core.model.TerminalTextBuffer buffer) {
+                return new TerminalPanel(settings, buffer, styles) {
+                    /** {@inheritDoc} */
+                    @Override protected TerminalCopyPasteHandler createCopyPasteHandler() {
+                        return clipboard;
+                    }
+                };
+            }
+        }))) {
+            onFxThread(() -> {
+                window.widget().setTtyConnector(connector);
+                window.widget().start();
+                return null;
+            });
+            boolean windows = com.techsenger.jeditermfx.core.util.Platform.isWindows();
+            String crlf = "a\r\nb";
+            if (windows && Boolean.getBoolean("jediterm.disposableClipboard")) {
+                crlf = onFxThread(() -> {
+                    var handler = new DefaultTerminalCopyPasteHandler();
+                    handler.setContents("a\r\nb", false);
+                    return handler.getContents(false);
+                });
+                assertEquals("a\nb", crlf);
+            }
+            var cases = windows && !Boolean.getBoolean("jediterm.disposableClipboard")
+                    ? List.of("a\nb") : List.of("a\nb", crlf);
+            for (String value : cases) {
+                for (boolean brackets : List.of(false, true)) {
+                    onFxThread(() -> {
+                        input.set(value);
+                        var panel = window.widget().getTerminalPanel();
+                        panel.setBracketedPasteMode(brackets);
+                        panel.handlePaste();
+                        return null;
+                    });
+                    byte[] expected = brackets
+                            ? new byte[]{27, 91, 50, 48, 48, 126, 97, 13, 98, 27, 91, 50, 48, 49, 126}
+                            : new byte[]{97, 13, 98};
+                    assertArrayEquals(expected, connector.awaitWrite());
+                }
+            }
+            assertNull(connector.writes.poll(300, TimeUnit.MILLISECONDS), "Duplicate paste");
+        }
+    }
 }
