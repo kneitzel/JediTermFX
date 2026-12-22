@@ -1,5 +1,7 @@
 # JediTermFX · Integration handbook
 
+[Remaining platform checks](ACCEPTANCE.md#remaining-checks)
+
 **2.0.0 · source 1b09bb1 · 19 December 2026** · [Build, coordinates and licenses](../README.md) · [Fork history](../Changes.md)
 
 JediTermFX turns a character stream into a terminal screen and input events into writes to the attached transport. In SSHAutoConnect that transport is a [shell channel](https://github.com/kneitzel/SSHAutoConnect/blob/9513005f10892c87d80231e5c18be0123d4d073c/src/main/java/de/kneitzel/ui/SshTtyConnector.java#L34-L98). The demo supplies a local process. The widget owns neither the SSH login nor the decision to launch a particular program.

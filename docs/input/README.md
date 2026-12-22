@@ -31,6 +31,12 @@ Install a hyperlink filter only for targets the host wants to support. Inspect b
 
 Test with a local recorder, a known clipboard string and a harmless link label. Compare the receiver's bytes before assuming a font problem. For paste issues, check platform line endings and bracketed paste mode. Desktop clipboard ownership and the operating system input method require a host-specific run.
 
+On a reserved Windows desktop use `python scripts/check-paste.py --disposable-desktop`
+from the reactor root. Add `--offline` for cached builds. This replaces the
+clipboard. The widget reads LF and CRLF through the Windows clipboard with
+bracketed mode off and on. A recording connector rejects extra writes and
+unexpected bytes. Save the fresh Surefire result and clear the test clipboard.
+
 ## Verification by rule
 
 | Rule | Source | Check and remaining work |

@@ -122,6 +122,9 @@ public abstract class AbstractTerminalApplication extends Application {
             System.exit(exitCode); // unneeded, but speeds up the JVM termination
         });
         stage.show();
+        if (getParameters().getRaw().equals(java.util.List.of("--verify-terminal"))) {
+            DemoCheck.start(stage, myWidget);
+        }
     }
 
     protected AbstractTerminalApplication() {

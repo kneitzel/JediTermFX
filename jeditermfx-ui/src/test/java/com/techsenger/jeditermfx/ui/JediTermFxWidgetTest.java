@@ -1091,7 +1091,10 @@ class JediTermFxWidgetTest {
      * @throws Exception if the UI or connector fails
      */
     @Test
+    @org.junit.jupiter.api.Tag("INPUT-04")
     void exactPasteBytes() throws Exception {
+        boolean windows = com.techsenger.jeditermfx.core.util.Platform.isWindows();
+        boolean nativeClipboard = windows && Boolean.getBoolean("jediterm.disposableClipboard");
         var connector = new RecordingTtyConnector();
         var input = new java.util.concurrent.atomic.AtomicReference<String>();
         var clipboard = new TerminalCopyPasteHandler() {
@@ -1115,7 +1118,7 @@ class JediTermFxWidgetTest {
                 return new TerminalPanel(settings, buffer, styles) {
                     /** {@inheritDoc} */
                     @Override protected TerminalCopyPasteHandler createCopyPasteHandler() {
-                        return clipboard;
+                        return nativeClipboard ? new DefaultTerminalCopyPasteHandler() : clipboard;
                     }
                 };
             }
@@ -1125,22 +1128,17 @@ class JediTermFxWidgetTest {
                 window.widget().start();
                 return null;
             });
-            boolean windows = com.techsenger.jeditermfx.core.util.Platform.isWindows();
-            String crlf = "a\r\nb";
-            if (windows && Boolean.getBoolean("jediterm.disposableClipboard")) {
-                crlf = onFxThread(() -> {
-                    var handler = new DefaultTerminalCopyPasteHandler();
-                    handler.setContents("a\r\nb", false);
-                    return handler.getContents(false);
-                });
-                assertEquals("a\nb", crlf);
-            }
-            var cases = windows && !Boolean.getBoolean("jediterm.disposableClipboard")
-                    ? List.of("a\nb") : List.of("a\nb", crlf);
+            var cases = windows && !nativeClipboard ? List.of("a\nb") : List.of("a\nb", "a\r\nb");
             for (String value : cases) {
                 for (boolean brackets : List.of(false, true)) {
                     onFxThread(() -> {
-                        input.set(value);
+                        if (nativeClipboard) {
+                            var handler = new DefaultTerminalCopyPasteHandler();
+                            handler.setContents(value, false);
+                            assertEquals("a\nb", handler.getContents(false));
+                        } else {
+                            input.set(value);
+                        }
                         var panel = window.widget().getTerminalPanel();
                         panel.setBracketedPasteMode(brackets);
                         panel.handlePaste();
